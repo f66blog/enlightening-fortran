@@ -8,7 +8,7 @@ An essential, turbo-fast subset of modern Fortran, in your browser.
 
 - 書いたプログラムをその場でWebAssemblyに翻訳して実行します。プログラムがどこかへ送られることはありません
 - 手元のデータファイルをプログラムから読み、書いたファイルを保存できます。これもブラウザの中だけで処理し、送信しません
-- Windows、Linux、DOS用の実行ファイルも作って保存できます
+- Windows、Linux（x86-64とARM 64ビット）、DOS用の実行ファイルも作って保存できます
 - コンパイラ自身もFortranで書かれています（dosf90のWebAssembly版）
 - `do concurrent`のループは、ブラウザのWebGPUを使ってGPUで計算できます（Safari 27、Chrome 137、Firefox 153以降。使えないときはCPUで計算します）
 
@@ -19,7 +19,7 @@ An essential, turbo-fast subset of modern Fortran, in your browser.
 
 - 捨てたもの：固定形式、暗黙の型、`goto`と文番号、`common`、`equivalence`、`data`、`namelist`、外部手続き、`real*8`形式
 - 必ず書くもの：`implicit none`、仮引数の`intent`（または`value`）、`sum(a, dim=1)`のような`dim=`や`kind=`
-- 残したもの：配列演算、`where`、`forall`、`do concurrent`、派生型と`class`、`submodule`、`block`、`associate`など（Fortran 2018と2023の機能も一部使えます）
+- 残したもの：配列演算、`where`、`forall`、`do concurrent`、派生型と`class`、パラメータ付き派生型（`kind`と`len`）、`submodule`、`block`、`associate`など（Fortran 2018と2023の機能も一部使えます）
 
 ## Fortran 2028の総称手続き（試作）
 
