@@ -1,30 +1,74 @@
 # Enlightening Fortran
 
-An essential, turbo-fast subset of modern Fortran, in your browser.
+An essential, turbo-fast subset of modern Fortran. The compiler, `enfor`, is written in that subset and compiles itself.
 
-名前は、稲妻（lightning）と書くつもりで lightening（軽くすること）と綴り間違えたところから、いっそ enlightening（啓蒙）にしたものです。
+モダンFortranだけのサブセットと、そのコンパイラ`enfor`です。Fortranで書かれていて、自分自身（約6万7千行）を数秒で翻訳できます。
+アセンブラもリンカもランタイムライブラリも使わず、実行ファイルを直接書き出します。
 
-ブラウザの中だけで動くFortranコンパイラです。インストールもサーバーも要りません。
+**ブラウザで試せます：<https://f66blog.github.io/enlightening-fortran/>**
 
-- 書いたプログラムをその場でWebAssemblyに翻訳して実行します。プログラムがどこかへ送られることはありません
-- 手元のデータファイルをプログラムから読み、書いたファイルを保存できます。これもブラウザの中だけで処理し、送信しません
-- Windows、Linux（x86-64とARM 64ビット）、DOS用の実行ファイルも作って保存できます
-- コンパイラ自身もFortranで書かれています（dosf90のWebAssembly版）
-- `do concurrent`のループは、ブラウザのWebGPUを使ってGPUで計算できます（Safari 27、Chrome 137、Firefox 153以降。使えないときはCPUで計算します）
+- インストールもサーバーも要りません。その場でWebAssemblyに翻訳して実行し、プログラムやデータがどこかへ送られることはありません
+- 手元のデータファイルを読み、書いたファイルを保存できます。Windows、Linux、macOS、DOS用の実行ファイルも作って保存できます
+- `do concurrent`のループは、WebGPUを使ってGPUで計算できます（Safari 27、Chrome 137、Firefox 153以降。使えないときはCPUで計算します）
+
+*The compiler writes executables for Windows, Linux (x86-64, AArch64, RISC-V), macOS, MS-DOS and WebAssembly directly, without an
+assembler, a linker or a runtime library. The manual is in Japanese; the comments and the error messages are in English.*
+
+## 作れるもの
+
+1つのコンパイラが、どの機械の上でも、次のすべての実行ファイルを作れます。
+
+| 指定 | 対象 |
+|---|---|
+| `-win`、`-32` | Windows（x86-64、32ビット） |
+| `-linux`、`-arm64`、`-riscv64` | Linux（x86-64、AArch64、RISC-V 64）。libcも要らない静的な実行ファイル |
+| `-mac` | macOS（Appleシリコン）。署名まで自分で付けるので、Xcodeは不要 |
+| `-dos` | MS-DOS（386と387、DPMI） |
+| `-wasm` | WebAssembly。コンパイラ自身もブラウザの中で動く |
+| `-riscv32`、`-esp32p4` | OSのないRISC-V 32ビット（QEMU、マイコンESP32-P4） |
+
+- `do concurrent`のループは、複数のコア（`-parallel`）やGPU（`-gpu`）で計算できます
+- 計算結果は、どの対象でも最後の桁まで同じになるように作っています（`-fast`、GPU、32ビットの一部を除く）
+- CのAPIやライブラリは`bind(c)`で呼べます
+
+### GPU（`-gpu`）
+
+`do concurrent`と書くだけで、GPU用の言語やライブラリを使わずにGPUで計算できます。使えないときはCPUで計算します。
+
+| 環境 | 使うもの | 動作を確かめたGPU |
+|---|---|---|
+| Windows | Vulkan | Intel Iris Xe |
+| Linux（x86-64） | Vulkan | AMD Radeon（Ryzen内蔵） |
+| Linux（AArch64） | Vulkan | NVIDIA GB10、**Raspberry Pi 500内蔵のVideoCore VII** |
+| ブラウザ | WebGPU | iPad |
+| macOS | 未対応（Metalに今後対応する予定） | |
+
+## 使い始める
+
+gfortran（またはWindowsならIntelのifx）だけで作れます。
+
+    sh build.sh                                # Windowsでは build.bat（ifxなら build.bat ifx）
+    sh selfhost.sh                             # 自分自身を2回翻訳して、同じになることを確かめる（selfhost.bat）
+    self/enfor samples/hello.f90 -o hello     # self のコンパイラは、指定がなければ、その機械用のものを作る
+    ./hello
+
+使える機能、指定の意味、対象ごとの注意、コンパイラの構成は[説明書](MANUAL.md)にあります。
 
 ## モダンFortranだけのサブセット
 
 古い書き方を捨てて言語を小さくする方針は、Lahey社のELF90（Essential Lahey Fortran 90）にならいました。
-何を残し何を捨てるかは、作者（というよりClaude Opus 5.6への注文主）の好みで決めています。そのため、普通のFortranのプログラムがそのまま通るとは限りません。
+何を残し何を捨てるかは、作者（というよりClaude Opus 5.6への注文主）の好みで決めています。そのため、普通のFortranのプログラムが
+そのまま通るとは限りません。
 
 - 捨てたもの：固定形式、暗黙の型、`goto`と文番号、`common`、`equivalence`、`data`、`namelist`、外部手続き、`real*8`形式
 - 必ず書くもの：`implicit none`、仮引数の`intent`（または`value`）、`sum(a, dim=1)`のような`dim=`や`kind=`
-- 残したもの：配列演算、`where`、`forall`、`do concurrent`、派生型と`class`、パラメータ付き派生型（`kind`と`len`）、`submodule`、`block`、`associate`など（Fortran 2018と2023の機能も一部使えます）
+- 残したもの：配列演算、`where`、`forall`、`do concurrent`、派生型と`class`、パラメータ付き派生型（`kind`と`len`）、`submodule`、
+  `block`、`associate`など（Fortran 2018と2023の機能も一部使えます）
 
-## Fortran 2028の総称手続き（試作）
+### Fortran 2028の総称手続き（試作）
 
 次の規格の草案（J3/26-007r1）に入っている generic subprogram を、一足先に試せます。日本からの提案（WG5 N2217）がもとになった機能です。
-1つの手続きを書けば、型、種別、次元の組合せごとの手続きをコンパイラが作ります。見本「Fortran 2028の総称手続き」をお試しください。
+1つの手続きを書けば、型、種別、次元の組合せごとの手続きをコンパイラが作ります。
 
 ```fortran
 generic subroutine axpy(a, x, y)
@@ -37,6 +81,69 @@ end subroutine axpy
 
 草案に基づく試作なので、規格が決まるまでに変わることがあります。
 
-A prototype of the *generic subprograms* of the Fortran 2028 working draft (J3/26-007r1), which began as a proposal from Japan (WG5 N2217), can be tried here in the browser.
+*A prototype of the generic subprograms of the Fortran 2028 working draft (J3/26-007r1), which began as a proposal from Japan
+(WG5 N2217).*
+
+## しくみ：x64の機械語を中間言語にする
+
+ふつうのコンパイラは、機械に依存しない中間表現を作り、そこから各CPUの機械語を作ります。`enfor`は違い、
+**最適化まで済んだx64の機械語を、中間言語として使います**。
+
+    Fortran ─→ x64の機械語（メモリーの中） ─┬→ そのまま：Windows、Linux（x86-64）
+                                            ├→ AArch64：Linux、macOS
+                                            ├→ RISC-V 64、RISC-V 32
+                                            └→ WebAssembly
+
+変数のレジスタへの割り当て、手続きの展開、ループの番地の計算、複数の要素の同時計算は、x64の段階で済ませます。翻訳部は、その機械語を
+解読して手続きと区画に分け、どのレジスタとフラグがどこで必要かを調べてから、相手の命令に置き換えます。
+例外は、32ビットのWindowsとDOS（386の命令を直接作る）と、GPU（`do concurrent`のソースからSPIR-Vを作り、ブラウザ用にはそれをWGSLに直す）です。
+
+最初からそう設計したのではありません。先にx64版が完成し、よく試験してあったので、それを土台にするのが近道でした。
+
+### 利点
+
+- **対象を足しやすい**。解読と解析（約1200行）は共通で、AArch64の翻訳部は約1800行です。macOS版は、それに番地の作り方、OSの呼び方、
+  ファイルの形式を足しただけです
+- **言語の機能は1回作ればよい**。総称手続きやパラメータ付き派生型は、どの対象でも同じように使えます
+- **結果が揃う**。計算の順序も丸めも同じなので、どの対象でも最後の桁まで一致します。初等関数も自前なので、OSの数学ライブラリの違いは
+  入りません
+- **誤りを見つけやすい**。x64版の出力とそのまま比べれば済むので、試験の正解を対象ごとに用意しなくてすみます
+- **アセンブラで書いた部分も翻訳できる**。起動部や行列の積も、大部分は1つのソースで足ります
+
+### 欠点
+
+- **レジスタを余らせる**。AArch64とRISC-Vには整数のレジスタが31本ありますが、変数に割り当てるのはx64の都合で決めた整数6個と実数6個だけです
+- **2オペランドの癖が残る**。x64は`a = a + b`の形の命令が中心なので、3オペランドのCPUでは要らない複写が混じります。RISC-V 32では、
+  後から取り除く段階（`m_tidy`）を加えました
+- **相手だけが持つ命令を使いにくい**。NEONは128ビットの演算を写すだけで、SVEやRISC-Vのベクトル命令は使いません
+- **x64の決まりごとを背負う**。フラグ、0での割り算、実数を整数に直すときのあふれ、メモリーの順序の強さが違うので、合わせるための命令が要ります
+- **情報が失われている**。機械語には型も配列もないので、翻訳部は大きな組み替えができません。どの数が番地なのかさえわからず、
+  番地が動くmacOSでは、x64を作るときに付けた印を頼りに見分けています
+- **32ビットのCPUには遠い**。64ビットの値を2本のレジスタに分けるため、RISC-V 32の翻訳部がいちばん大きくなりました
+
+できるコードの大きさは、コンパイラ自身で比べるとx64の約1.07倍（AArch64）と約1.09倍（RISC-V 64）です。はじめからそのCPU向けに
+最適化した場合に比べてどれだけ遅いかは、まだ測っていません。
+
+最高の速さより、**1人分の手間で多くの機械に同じ結果を出すこと**を選んだ構成です。x64の機械語を別のCPUの命令に直す点は、AppleのRosetta 2にも
+似ていますが、自分で作ったコードだけを相手にするので、決まりごとがわかっていて、ずっと簡単です。
+
+## フォルダー
+
+| | |
+|---|---|
+| `src` | コンパイラ（`m_blob.f90`、`m_lib.f90`、`m_lib64.f90`は自動生成） |
+| `lib` | 実行時ライブラリ（enfor自身で翻訳する） |
+| `rt` | 起動部など、アセンブラとCで書いた小さな部分 |
+| `samples` | 見本。`corep4x.f90`、`shell.f90`などは、M5Stack CoreP4XでOSなしに動く小さなシェルの部品 |
+| `tests` | 試験 |
+| `wasm` | ブラウザ用のページの部品。`index.html`はそこから作ったもので、公開ページそのもの |
+| `tools` | ESP32-P4への書き込みなど |
+
+## 名前
+
+稲妻（lightning）と書くつもりで lightening（軽くすること）と綴り間違えたところから、いっそ enlightening（啓蒙）にしたものです。
+コンパイラの`enfor`は**En**lightening **For**tranの略で、書き方の決まりを守らせる（enforce）ものでもあります。
+MS-DOS用に作り始めたので、もとの名前はdosf90でした。
 
 個人の趣味の作品で、無保証です。Lahey社をはじめ、他社の製品とは関係ありません。
+ライセンスはMIT（[LICENSE](LICENSE)）。ほかの作品に由来する部分は[THIRD_PARTY.md](THIRD_PARTY.md)にあります。

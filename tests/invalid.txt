@@ -1,0 +1,3458 @@
+!@ case1
+program p
+  integer :: i = 1
+  select case (i)
+  case (1:5)
+  case (4)    !E overlap
+  end select
+end program
+!@ case2
+program p
+  integer :: i = 1
+  select case (i)
+  case (:3)
+  case (7:)
+  case (8, 9)    !E overlap
+  end select
+end program
+!@ case3
+program p
+  character(len=2) :: c = 'ab'
+  select case (c)
+  case ('a':'c')
+  case ('b ')    !E overlap
+  end select
+end program
+!@ case4
+program p
+  logical :: c = .true.
+  select case (c)
+  case (.true.)
+  case (.true.)    !E overlap
+  end select
+end program
+!@ case5 (valid: empty range, neighbours)
+program p
+  integer :: i = 1
+  character(len=1) :: c = 'x'
+  select case (i)
+  case (:3)
+  case (5:4)
+  case (4)
+  case (5:)
+  end select
+  select case (c)
+  case (:'m')
+  case ('n':)
+  end select
+end program
+!@ case6
+program p
+  integer :: i = 1
+  select case (i)
+  case default
+  case (1)
+  case default    !E default
+  end select
+end program
+!@ alloc1
+program p
+  integer, allocatable :: i
+  allocate (i, source=1.5)    !E type
+end program
+!@ alloc2
+program p
+  integer, allocatable :: a(:)
+  allocate (a(3), source=[1,2])    !E shape
+end program
+!@ alloc3
+program p
+  integer, allocatable :: a(:)
+  integer :: s
+  allocate (a(3), stat=s, stat=s)    !E stat
+end program
+!@ alloc4
+program p
+  real, allocatable :: a(:)
+  allocate (a(3), source=1.5d0)    !E real(8)
+end program
+!@ where1
+program p
+  integer :: a(3) = 1
+  logical :: m(4) = .true.
+  where (m) a = 2    !E shape
+end program
+!@ where2
+program p
+  integer :: a(3) = 1, b(4) = 2
+  where (a > 0)
+    b = 2    !E shape
+  end where
+end program
+!@ matmul1
+program p
+  real :: a(2,3) = 1, b(2,3) = 1, c(2,3)
+  c = matmul(a, b)    !E shape
+end program
+!@ matmul2
+program p
+  real :: a(2,3) = 1, b(3,4) = 1, c(2,3)
+  c = matmul(a, b)    !E shape
+end program
+!@ dot1
+program p
+  real :: a(2) = 1, b(3) = 1
+  print *, dot_product(a, b)    !E shape
+end program
+!@ reshape1
+program p
+  integer :: a(2,2)
+  a = reshape([1,2,3], [2,2])    !E not enough
+end program
+!@ reshape2
+program p
+  integer :: a(2,2), b(3) = 1
+  a = reshape(b, [2,2])    !E not enough
+end program
+!@ reshape3
+program p
+  integer :: a(2,3)
+  a = reshape([1,2,3,4], [2,2])    !E shape
+end program
+!@ transpose1
+program p
+  integer :: a(2,3) = 1, b(2,3)
+  b = transpose(a)    !E shape
+end program
+!@ spread1
+program p
+  integer :: a(2) = 1, b(2,3)
+  b = spread(a, dim=1, ncopies=3)    !E shape
+end program
+!@ remap1
+program p
+  integer, target :: a(5) = 1
+  integer, pointer :: q(:,:) => null()
+  q(1:2,1:3) => a    !E too small
+end program
+!@ dummy1
+program p
+  integer :: a(3) = 1
+  call s(a)    !E too small
+contains
+  subroutine s(x)
+    integer, intent(in) :: x(5)
+    print *, x
+  end subroutine
+end program
+!@ dummy2
+program p
+  integer :: a(3) = 1
+  call s(a(2))    !E too small
+contains
+  subroutine s(x)
+    integer, intent(in) :: x(3)
+    print *, x
+  end subroutine
+end program
+!@ dummy3 (valid)
+program p
+  integer :: a(6) = 1
+  character(len=1) :: c(4) = 'a'
+  call s(a(2))
+  call s(a(::2))
+  call t(c)
+contains
+  subroutine s(x)
+    integer, intent(in) :: x(3)
+    print *, x
+  end subroutine
+  subroutine t(x)
+    character(len=2), intent(in) :: x(2)
+    print *, x
+  end subroutine
+end program
+!@ stop1
+program p
+  call s()
+contains
+  pure subroutine s()
+    stop 1    !E pure
+  end subroutine
+end program
+!@ stop2 (valid: error stop, since Fortran 2018)
+program p
+  call s(1)
+contains
+  pure subroutine s(i)
+    integer, intent(in) :: i
+    if (i == 0) error stop 'no'
+  end subroutine
+end program
+!@ bound1
+program p
+  integer, parameter :: n(2) = [1,2]
+  integer :: a(n)    !E scalar
+end program
+!@ bound2
+program p
+  integer :: a(3.0)    !E integer
+end program
+!@ private1
+module m
+  type, public :: t
+    integer, private :: i = 1
+  end type
+end module
+program p
+  use m
+  type(t) :: x
+  print *, x    !E private
+end program
+!@ private2
+module m
+  type, public :: t
+    private
+    integer :: i = 1
+  end type
+  type, public :: u
+    type(t) :: x
+  end type
+end module
+program p
+  use m
+  type(u) :: y
+  read *, y    !E private
+end program
+!@ ido1
+program p
+  integer :: i
+  print *, [((i, i=1,2), i=1,3)]    !E variable
+end program
+!@ ido2
+program p
+  integer :: i
+  print *, ((i, i=1,2), i=1,3)    !E variable
+end program
+!@ do1
+program p
+  integer :: i
+  do i = 1, 2
+    do i = 1, 3    !E variable
+    end do
+  end do
+end program
+!@ do2
+program p
+  integer :: i
+  do i = 1, 2, 0    !E zero
+  end do
+end program
+!@ colon1
+program p
+  integer  v = 4    !E '::'
+end program
+!@ colon2
+module m
+  type :: r
+  end type
+  type, extends(r) sq    !E '::'
+  end type
+end module
+!@ colon3
+module m
+  type :: r
+  contains
+    procedure, private f    !E '::'
+  end type
+contains
+  subroutine f(a)
+    class(r), intent(in) :: a
+  end subroutine
+end module
+!@ colon4
+module m
+  type :: r
+  contains
+    procedure s => f    !E '::'
+  end type
+contains
+  subroutine f(a)
+    class(r), intent(in) :: a
+  end subroutine
+end module
+!@ chr1
+program p
+  character(=8) :: c    !E
+end program
+!@ chr2
+program p
+  character(len:) :: c    !E
+end program
+!@ chr3
+program p
+  character(len*) :: c    !E
+end program
+!@ chr4
+program p
+  character(len=3, len=4) :: c    !E twice
+end program
+!@ chr5
+program p
+  character(kind=1, 3) :: c    !E len
+end program
+!@ chr6 (valid)
+program p
+  character(3, 1) :: a
+  character(3, kind=1) :: b
+  character(kind=1, len=3) :: c
+  character(kind=1) :: d
+  character(len=3) :: e
+end program
+!@ dup1
+module m
+  implicit none
+  implicit none    !E twice
+end module
+!@ dup2
+module m
+  implicit none
+  private
+  private    !E twice
+end module
+!@ dup3
+program p
+  integer, parameter, parameter :: i = 3    !E twice
+end program
+!@ dup4
+program p
+  integer, save, save :: i = 3    !E twice
+end program
+!@ dup5
+module m
+contains
+  pure pure subroutine s()    !E twice
+  end subroutine
+end module
+!@ dup6
+module m
+contains
+  recursive elemental recursive subroutine s(a)    !E twice
+    integer, intent(in) :: a
+  end subroutine
+end module
+!@ dup7
+module m
+  type :: t
+    private
+    private    !E twice
+    integer :: i
+  end type
+end module
+!@ dup8
+module m
+  private
+  public    !E twice
+end module
+!@ dup9
+program p
+  open(unit=10, file='a', unit=11)    !E twice
+end program
+!@ io1
+program p
+  open(unit=10, file='a', status='foo')    !E status
+end program
+!@ io2
+program p
+  write (*, '(a)', advance='maybe') 'a'    !E advance
+end program
+!@ io3
+program p
+  character(len=10) :: s
+  write (s, '(a)', advance='no') 'a'    !E advance
+end program
+!@ io4
+program p
+  open(unit=10, file='a', action='reed')    !E action
+end program
+!@ io5
+program p
+  close(10, status='maybe')    !E status
+end program
+!@ io6
+program p
+  write (*, *, advance='no') 'a'    !E advance
+end program
+!@ io7 (valid)
+program p
+  character(len=3) :: a
+  a = 'YES'
+  write (*, '(a)', advance='No ') 'a'
+  write (*, '(a)', advance=a) 'a'
+  open(unit=10, file='a.tmp', status='Replace', action='READWRITE', form='formatted', position='asis')
+  close(10, status='DELETE')
+end program
+!@ res1
+module m
+contains
+  integer function f() result(f)    !E result
+    f = 1
+  end function
+end module
+!@ res2
+module m
+contains
+  subroutine s() result(f)    !E
+  end subroutine
+end module
+!@ priv1
+program p
+  type :: t
+    private    !E module
+    integer :: i = 1
+  end type
+end program
+!@ priv2
+program p
+  integer, private :: i    !E module
+end program
+!@ priv3
+module m
+contains
+  subroutine s()
+    integer, public :: i    !E module
+  end subroutine
+end module
+!@ name1
+module m
+  type :: integer    !E name
+    real :: x
+  end type
+end module
+!@ name2
+program p
+  integer :: p    !E name
+end program
+!@ name3
+module m
+  integer :: m    !E name
+end module
+!@ name4
+module m
+contains
+  subroutine s(s)    !E name
+    integer, intent(in) :: s
+  end subroutine
+end module
+!@ btest1
+program p
+  print *, btest(1, 40)    !E range
+end program
+!@ btest2
+program p
+  integer :: i = 1
+  print *, btest(i, 32)    !E range
+end program
+!@ ibset1
+program p
+  integer :: i = 1
+  print *, ibset(i, 32)    !E range
+end program
+!@ kind1
+program p
+  print *, 1_    !E kind
+end program
+!@ kind2
+program p
+  print *, 1.e5_    !E kind
+end program
+!@ kind3
+program p
+  print *, 1.0_3    !E kind
+end program
+!@ cons1
+program p
+  character(len=*), parameter :: c(2) = ['a', 'bc']    !E length
+end program
+!@ cons2
+program p
+  integer, parameter :: c(2) = [1, 2.0]    !E type
+end program
+!@ cons3
+program p
+  integer, parameter :: c(2) = [1, 2, 3]    !E number
+end program
+!@ cons4
+program p
+  integer, parameter :: a(2) = [1,2], c(3) = a + 1    !E shape
+end program
+!@ cons5
+program p
+  integer, parameter :: a(2) = [1,2], c = a(3)    !E bounds
+end program
+!@ cons6
+program p
+  integer, parameter :: a(2) = [1,2], c(2) = 1 / (a - 1)    !E zero
+end program
+!@ cons7
+program p
+  integer, parameter :: c = maxval([1,2]) + huge(1)    !E overflow
+end program
+!@ cons8
+program p
+  integer :: i = 1
+  integer, parameter :: c = i    !E constant
+end program
+!@ cons9
+program p
+  integer :: i = 1
+  i = 1 / 0    !E zero
+end program
+!@ gen1
+module m
+  type :: t
+  contains
+    generic :: write(formatted) => w    !E not supported
+  end type
+end module
+!@ rank1
+module m
+contains
+  subroutine s(x)
+    integer, intent(in) :: x(..)    !E not supported
+  end subroutine
+end module
+!@ use1
+program p
+  use, intrinsic :: ieee_features    !E not supported
+end program
+!@ use2
+program p
+  use nomodule    !E nomodule
+end program
+!@ boz1
+program p
+  integer :: i
+  i = z'ff'    !E int()
+end program
+!@ sel1
+program p
+  integer :: i = 1
+  select case (i)
+  case (1)
+end program    !E 'end select' expected
+!@ type1
+module m
+  type :: t
+    integer :: i
+end module    !E 'end type' expected
+!@ line1 (valid)
+program p
+  integer :: long&
+    &name
+  character :: a, b
+  longname = 1
+  a = 'a'
+  b = 'x'
+  print *, long&
+    &name, a, b
+end program
+!@ line2
+program p
+  character :: a*4    !E len
+end program
+!@ sel2
+program p
+  real :: x = 1
+  select case (x)    !E select case needs
+  case (1)
+  end select
+end program
+!@ adv1 (valid)
+program p
+  integer :: k
+  k = 12&
+    &34 + 1&
+    ! a comment
+    + 2
+  print *, k
+end program
+!@ value1
+program p
+  integer, value :: i    !E non-argument
+end program
+!@ value2
+module m
+contains
+  subroutine s(a)
+    integer, value, intent(inout) :: a    !E conflict
+  end subroutine
+end module
+!@ value3
+module m
+contains
+  subroutine s(a)
+    integer, value, intent(in) :: a
+    a = 1    !E intent(in)
+  end subroutine
+end module
+!@ value4
+module m
+contains
+  subroutine s(a)
+    integer, value :: a(:)    !E constant
+  end subroutine
+end module
+!@ value5
+module m
+  abstract interface
+    subroutine f_i(a)
+      integer, value :: a
+    end subroutine
+  end interface
+contains
+  subroutine s(a)
+    integer, intent(in) :: a
+  end subroutine
+  subroutine t()
+    procedure(f_i), pointer :: q
+    q => s    !E differs
+  end subroutine
+end module
+!@ errmsg1
+program p
+  integer, allocatable :: a(:)
+  character(len=20) :: m
+  allocate (a(3), errmsg=m)    !E needs 'stat='
+end program
+!@ errmsg2
+program p
+  integer, allocatable :: a(:)
+  character(len=20) :: m
+  deallocate (a, errmsg=m)    !E needs 'stat='
+end program
+!@ iomsg1
+program p
+  integer :: i
+  character(len=20) :: m
+  read (*, *, iomsg=m) i    !E needs 'iostat='
+end program
+!@ errmsg3
+program p
+  integer, allocatable :: a(:)
+  integer :: i, m
+  allocate (a(3), stat=i, errmsg=m)    !E character
+end program
+!@ len1
+program p
+  character(len=:), allocatable :: a(:)
+  allocate (a(3))    !E length
+end program
+!@ len2
+program p
+  character(len=:), allocatable :: a(:), b(:)
+  a = [a, b]    !E run time
+end program
+!@ len3
+program p
+  character(len=:), pointer :: a(:)    !E len=:
+end program
+!@ len4
+program p
+  character(len=:) :: a    !E len=:
+end program
+!@ bind1
+program p
+  use iso_c_binding
+  interface
+    subroutine f(a) bind(c)    !E logical
+      logical, value :: a
+    end subroutine f
+  end interface
+end program
+!@ bind2
+program p
+  use iso_c_binding
+  interface
+    subroutine f(a) bind(c)    !E length 1
+      character(len=*), intent(in) :: a
+    end subroutine f
+  end interface
+end program
+!@ bind3
+program p
+  use iso_c_binding
+  interface
+    subroutine f(a) bind(c)    !E assumed-shape
+      integer, intent(in) :: a(:)
+    end subroutine f
+  end interface
+end program
+!@ bind4
+program p
+  interface
+    subroutine f(a)    !E bind(c)
+      integer, intent(in) :: a
+    end subroutine f
+  end interface
+end program
+!@ bind5
+program p
+  use iso_c_binding
+  integer :: i
+  type(c_ptr) :: a
+  a = c_loc(i)    !E target
+end program
+!@ bind6
+program p
+  use iso_c_binding
+  type(c_funptr) :: a
+  a = c_funloc(s)    !E bind(c)
+contains
+  subroutine s()
+  end subroutine s
+end program
+!@ bind7
+program p
+  use iso_c_binding
+  integer, pointer :: a(:)
+  call c_f_pointer(c_null_ptr, a)    !E shape
+end program
+!@ bind8
+program p
+  use iso_c_binding
+  integer, pointer :: a(:)
+  call c_f_pointer(c_null_ptr, a, [1, 2])    !E rank
+end program
+!@ bind9
+program p
+  type, bind(c) :: t
+    integer, allocatable :: a(:)    !E allocatable
+  end type t
+end program
+!@ bind10
+program p
+  type :: u
+    integer :: i
+  end type u
+  type, bind(c) :: t
+    type(u) :: a    !E lacks bind(c)
+  end type t
+end program
+!@ bind11
+program p
+  use iso_c_binding
+  type(c_ptr) :: a = c_null_ptr
+  print *, a%address    !E private
+end program
+!@ bind12
+module m
+  use iso_c_binding
+  abstract interface
+    subroutine c_i() bind(c)
+    end subroutine c_i
+  end interface
+contains
+  subroutine s()
+    procedure(c_i), pointer :: q
+    q => s2    !E bind(c)
+  end subroutine s
+  subroutine s2()
+  end subroutine s2
+end module m
+!@ bind13
+program p
+  use iso_c_binding
+  integer(c_short) :: i    !E kind
+end program
+!@ reduce1
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n) reduce(.and.:t)    !E not logical
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ reduce2
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n) reduce(-:t)    !E operator
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ reduce3
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n) reduce(iand:t)    !E not an integer
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ reduce4
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n) reduce(+:l)    !E not numeric
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ reduce5
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n) reduce(+:t, t)    !E twice
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ reduce6
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n, x(i) > t) local(t)    !E used in the mask
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ dim1
+program p
+  integer :: a(2,2) = 1
+  print *, sum(a, dim=1)
+  print *, sum(a, 1)    !E dim of 'sum' needs a keyword
+end program p
+!@ dim2
+program p
+  integer :: a(2,2) = 1
+  print *, maxloc(a, 1, a > 0)    !E dim of 'maxloc' needs a keyword
+end program p
+!@ dim3
+program p
+  integer :: a(2,2) = 1
+  print *, findloc(a, 1, 2)    !E dim of 'findloc' needs a keyword
+end program p
+!@ dim4
+program p
+  integer :: a(2,2) = 1
+  print *, cshift(a, 1, 2)    !E dim of 'cshift' needs a keyword
+end program p
+!@ dim5
+program p
+  integer :: a(2,2) = 1
+  print *, eoshift(a, 1, 0, 2)    !E dim of 'eoshift' needs a keyword
+end program p
+!@ dim6
+program p
+  print *, spread([1, 2], 1, 2)    !E needs keywords
+end program p
+!@ dim7
+program p
+  logical :: l(2,2) = .true.
+  print *, count(l, 2)    !E dim of 'count' needs a keyword
+end program p
+!@ dim8
+program p
+  real :: a(2,2) = 1
+  print *, norm2(a, 2)    !E dim of 'norm2' needs a keyword
+end program p
+!@ dim9
+program p
+  integer :: a(2,2) = 1
+  print *, iall(a, 2)    !E dim of 'iall' needs a keyword
+end program p
+!@ dim10
+program p
+  integer :: a(2,2) = 1
+  print *, size(a, dim=2), ubound(a, dim=2), lbound(a, dim=2), ubound(a(1:1,:), dim=2)
+  print *, ubound(a(1:1,:), dim=3)    !E is out of range
+end program p
+!@ dim11
+program p
+  integer :: a(2,2) = 1
+  print *, size(a, 2)    !E dim of 'size' needs a keyword
+end program p
+!@ dim12
+program p
+  integer :: a(2,2) = 1
+  print *, lbound(a, 1)    !E dim of 'lbound' needs a keyword
+end program p
+!@ dim13
+program p
+  integer :: a(2,2) = 1
+  integer :: k
+  do k = 1, 2
+    print *, ubound(a, k)    !E dim of 'ubound' needs a keyword
+  end do
+end program p
+!@ kind1
+program p
+  print *, 1_    !E kind
+end program
+!@ kind2
+program p
+  print *, 1.e5_    !E kind
+end program
+!@ kind3
+program p
+  print *, 1.0_3    !E kind
+end program
+!@ cons1
+program p
+  character(len=*), parameter :: c(2) = ['a', 'bc']    !E length
+end program
+!@ cons2
+program p
+  integer, parameter :: c(2) = [1, 2.0]    !E type
+end program
+!@ cons3
+program p
+  integer, parameter :: c(2) = [1, 2, 3]    !E number
+end program
+!@ cons4
+program p
+  integer, parameter :: a(2) = [1,2], c(3) = a + 1    !E shape
+end program
+!@ cons5
+program p
+  integer, parameter :: a(2) = [1,2], c = a(3)    !E bounds
+end program
+!@ cons6
+program p
+  integer, parameter :: a(2) = [1,2], c(2) = 1 / (a - 1)    !E zero
+end program
+!@ cons7
+program p
+  integer, parameter :: c = maxval([1,2]) + huge(1)    !E overflow
+end program
+!@ cons8
+program p
+  integer :: i = 1
+  integer, parameter :: c = i    !E constant
+end program
+!@ cons9
+program p
+  integer :: i = 1
+  i = 1 / 0    !E zero
+end program
+!@ gen1
+module m
+  type :: t
+  contains
+    generic :: write(formatted) => w    !E not supported
+  end type
+end module
+!@ rank1
+module m
+contains
+  subroutine s(x)
+    integer, intent(in) :: x(..)    !E not supported
+  end subroutine
+end module
+!@ use1
+program p
+  use, intrinsic :: ieee_features    !E not supported
+end program
+!@ use2
+program p
+  use nomodule    !E nomodule
+end program
+!@ boz1
+program p
+  integer :: i
+  i = z'ff'    !E int()
+end program
+!@ sel1
+program p
+  integer :: i = 1
+  select case (i)
+  case (1)
+end program    !E 'end select' expected
+!@ type1
+module m
+  type :: t
+    integer :: i
+end module    !E 'end type' expected
+!@ line1 (valid)
+program p
+  integer :: long&
+    &name
+  character :: a, b
+  longname = 1
+  a = 'a'
+  b = 'x'
+  print *, long&
+    &name, a, b
+end program
+!@ line2
+program p
+  character :: a*4    !E len
+end program
+!@ sel2
+program p
+  real :: x = 1
+  select case (x)    !E select case needs
+  case (1)
+  end select
+end program
+!@ adv1 (valid)
+program p
+  integer :: k
+  k = 12&
+    &34 + 1&
+    ! a comment
+    + 2
+  print *, k
+end program
+!@ value1
+program p
+  integer, value :: i    !E non-argument
+end program
+!@ value2
+module m
+contains
+  subroutine s(a)
+    integer, value, intent(inout) :: a    !E conflict
+  end subroutine
+end module
+!@ value3
+module m
+contains
+  subroutine s(a)
+    integer, value, intent(in) :: a
+    a = 1    !E intent(in)
+  end subroutine
+end module
+!@ value4
+module m
+contains
+  subroutine s(a)
+    integer, value :: a(:)    !E constant
+  end subroutine
+end module
+!@ value5
+module m
+  abstract interface
+    subroutine f_i(a)
+      integer, value :: a
+    end subroutine
+  end interface
+contains
+  subroutine s(a)
+    integer, intent(in) :: a
+  end subroutine
+  subroutine t()
+    procedure(f_i), pointer :: q
+    q => s    !E differs
+  end subroutine
+end module
+!@ errmsg1
+program p
+  integer, allocatable :: a(:)
+  character(len=20) :: m
+  allocate (a(3), errmsg=m)    !E needs 'stat='
+end program
+!@ errmsg2
+program p
+  integer, allocatable :: a(:)
+  character(len=20) :: m
+  deallocate (a, errmsg=m)    !E needs 'stat='
+end program
+!@ iomsg1
+program p
+  integer :: i
+  character(len=20) :: m
+  read (*, *, iomsg=m) i    !E needs 'iostat='
+end program
+!@ errmsg3
+program p
+  integer, allocatable :: a(:)
+  integer :: i, m
+  allocate (a(3), stat=i, errmsg=m)    !E character
+end program
+!@ len1
+program p
+  character(len=:), allocatable :: a(:)
+  allocate (a(3))    !E length
+end program
+!@ len2
+program p
+  character(len=:), allocatable :: a(:), b(:)
+  a = [a, b]    !E run time
+end program
+!@ len3
+program p
+  character(len=:), pointer :: a(:)    !E len=:
+end program
+!@ len4
+program p
+  character(len=:) :: a    !E len=:
+end program
+!@ bind1
+program p
+  use iso_c_binding
+  interface
+    subroutine f(a) bind(c)    !E logical
+      logical, value :: a
+    end subroutine f
+  end interface
+end program
+!@ bind2
+program p
+  use iso_c_binding
+  interface
+    subroutine f(a) bind(c)    !E length 1
+      character(len=*), intent(in) :: a
+    end subroutine f
+  end interface
+end program
+!@ bind3
+program p
+  use iso_c_binding
+  interface
+    subroutine f(a) bind(c)    !E assumed-shape
+      integer, intent(in) :: a(:)
+    end subroutine f
+  end interface
+end program
+!@ bind4
+program p
+  interface
+    subroutine f(a)    !E bind(c)
+      integer, intent(in) :: a
+    end subroutine f
+  end interface
+end program
+!@ bind5
+program p
+  use iso_c_binding
+  integer :: i
+  type(c_ptr) :: a
+  a = c_loc(i)    !E target
+end program
+!@ bind6
+program p
+  use iso_c_binding
+  type(c_funptr) :: a
+  a = c_funloc(s)    !E bind(c)
+contains
+  subroutine s()
+  end subroutine s
+end program
+!@ bind7
+program p
+  use iso_c_binding
+  integer, pointer :: a(:)
+  call c_f_pointer(c_null_ptr, a)    !E shape
+end program
+!@ bind8
+program p
+  use iso_c_binding
+  integer, pointer :: a(:)
+  call c_f_pointer(c_null_ptr, a, [1, 2])    !E rank
+end program
+!@ bind9
+program p
+  type, bind(c) :: t
+    integer, allocatable :: a(:)    !E allocatable
+  end type t
+end program
+!@ bind10
+program p
+  type :: u
+    integer :: i
+  end type u
+  type, bind(c) :: t
+    type(u) :: a    !E lacks bind(c)
+  end type t
+end program
+!@ bind11
+program p
+  use iso_c_binding
+  type(c_ptr) :: a = c_null_ptr
+  print *, a%address    !E private
+end program
+!@ bind12
+module m
+  use iso_c_binding
+  abstract interface
+    subroutine c_i() bind(c)
+    end subroutine c_i
+  end interface
+contains
+  subroutine s()
+    procedure(c_i), pointer :: q
+    q => s2    !E bind(c)
+  end subroutine s
+  subroutine s2()
+  end subroutine s2
+end module m
+!@ bind13
+program p
+  use iso_c_binding
+  integer(c_short) :: i    !E kind
+end program
+!@ reduce1
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n) reduce(.and.:t)    !E not logical
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ reduce2
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n) reduce(-:t)    !E operator
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ reduce3
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n) reduce(iand:t)    !E not an integer
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ reduce4
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n) reduce(+:l)    !E not numeric
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ reduce5
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n) reduce(+:t, t)    !E twice
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ reduce6
+module m
+  implicit none
+contains
+subroutine s(x, n)
+  integer, intent(in) :: n
+  real, intent(inout) :: x(n)
+  real :: t
+  logical :: l
+  integer :: i
+  do concurrent (i = 1:n, x(i) > t) local(t)    !E used in the mask
+    x(i) = 1
+  end do
+end subroutine s
+end module m
+!@ dim1
+program p
+  integer :: a(2,2) = 1
+  print *, sum(a, dim=1)
+  print *, sum(a, 1)    !E dim of 'sum' needs a keyword
+end program p
+!@ dim2
+program p
+  integer :: a(2,2) = 1
+  print *, maxloc(a, 1, a > 0)    !E dim of 'maxloc' needs a keyword
+end program p
+!@ dim3
+program p
+  integer :: a(2,2) = 1
+  print *, findloc(a, 1, 2)    !E dim of 'findloc' needs a keyword
+end program p
+!@ dim4
+program p
+  integer :: a(2,2) = 1
+  print *, cshift(a, 1, 2)    !E dim of 'cshift' needs a keyword
+end program p
+!@ dim5
+program p
+  integer :: a(2,2) = 1
+  print *, eoshift(a, 1, 0, 2)    !E dim of 'eoshift' needs a keyword
+end program p
+!@ dim6
+program p
+  print *, spread([1, 2], 1, 2)    !E needs keywords
+end program p
+!@ dim7
+program p
+  logical :: l(2,2) = .true.
+  print *, count(l, 2)    !E dim of 'count' needs a keyword
+end program p
+!@ dim8
+program p
+  real :: a(2,2) = 1
+  print *, norm2(a, 2)    !E dim of 'norm2' needs a keyword
+end program p
+!@ dim9
+program p
+  integer :: a(2,2) = 1
+  print *, iall(a, 2)    !E dim of 'iall' needs a keyword
+end program p
+!@ dim10
+program p
+  integer :: a(2,2) = 1
+  print *, size(a, dim=2), ubound(a, dim=2), lbound(a, dim=2), ubound(a(1:1,:), dim=2)
+  print *, ubound(a(1:1,:), dim=3)    !E is out of range
+end program p
+!@ kind1
+program p
+  print *, len('abc', 8)    !E needs a keyword: kind=
+end program p
+!@ kind2
+program p
+  integer :: a(3) = 1
+  print *, size(a, dim=1, kind=8), size(a, 1, 8)    !E needs a keyword: kind=
+end program p
+!@ kind3
+program p
+  print *, len_trim('abc', 8)    !E needs a keyword: kind=
+end program p
+!@ kind4
+program p
+  real :: x = 1
+  print *, x, int(x, 8)    !E needs a keyword: kind=
+end program p
+!@ kind5
+program p
+  real :: x = 1
+  print *, x, real(1, 8)    !E needs a keyword: kind=
+end program p
+!@ kind6
+program p
+  real :: x = 1
+  print *, x, cmplx(x, x, 8)    !E needs a keyword: kind=
+end program p
+!@ kind7
+program p
+  real :: x = 1
+  print *, x, nint(x, 8)    !E needs a keyword: kind=
+end program p
+!@ kind8
+program p
+  real :: x = 1
+  print *, x, floor(x, 8)    !E needs a keyword: kind=
+end program p
+!@ kind9
+program p
+  real :: x = 1
+  print *, x, ceiling(x, 8)    !E needs a keyword: kind=
+end program p
+!@ kind10
+program p
+  real :: x = 1
+  print *, x, aint(x, 8)    !E needs a keyword: kind=
+end program p
+!@ kind11
+program p
+  real :: x = 1
+  print *, x, char(65, 1)    !E needs a keyword: kind=
+end program p
+!@ kind12
+program p
+  real :: x = 1
+  print *, int(x, kind=8), real(1, kind=8), cmplx(x, x, kind=8), cmplx(x, kind=8), nint(x, kind=8), floor(x, kind=8), int(z'f', kind=8)
+end program p
+!@ kind13
+program p
+  logical :: l = .true.
+  print *, l, logical(l, 4)    !E needs a keyword: kind=
+end program p
+!@ kind14
+program p
+  integer :: i = 3
+  print *, maskl(i, kind=8), maskr(i, 8)    !E needs a keyword: kind=
+end program p
+!@ mask1
+program p
+  integer :: a(2,2) = 1
+  print *, sum(a, mask=a > 0), pack(a, a > 0), merge(1, 2, a > 0), count(a > 0), any(a > 0)
+  print *, sum(a, a > 0)    !E mask of 'sum' needs a keyword
+end program p
+!@ mask2
+program p
+  integer :: a(3) = 1
+  print *, maxloc(a, a > 0)    !E mask of 'maxloc' needs a keyword
+end program p
+!@ mask3
+program p
+  integer :: a(3) = 1
+  print *, findloc(a, 1, a > 0)    !E mask of 'findloc' needs a keyword
+end program p
+!@ mask4
+program p
+  integer :: a(3) = 1
+  print *, iany(a, a > 0)    !E mask of 'iany' needs a keyword
+end program p
+!@ mask5
+program p
+  integer :: a(2,2) = 1
+  print *, maxval(a, dim=1, mask=a > 0), minval(a, a > 0)    !E mask of 'minval' needs a keyword
+end program p
+!@ back1
+program p
+  print *, index('abcb', 'b', back=.true.), index('abcb', 'b', .true.)    !E back of 'index' needs a keyword
+end program p
+!@ back2
+program p
+  print *, verify('abcb', 'b', .true.)    !E back of 'verify' needs a keyword
+end program p
+!@ ieee_1
+program a; use, intrinsic :: ieee_arithmetic, only: ieee_is_nan, ieee_value !E 'ieee_value' of ieee_arithmetic is not supported, only ieee_is_nan and ieee_is_finite
+end program a
+!@ ieee_2
+program a; use ieee_arithmetic, only: normal => ieee_is_normal !E 'ieee_is_normal' of ieee_arithmetic is not supported
+end program a
+!@ ieee_3
+program a; use ieee_arithmetic, only: ieee_nan4 !E 'ieee_nan4' of ieee_arithmetic is not supported
+end program a
+!@ ieee_4
+program a; use, intrinsic :: ieee_exceptions !E the intrinsic module 'ieee_exceptions' is not supported
+end program a
+!@ ieee_5
+program a
+use, intrinsic :: ieee_arithmetic
+implicit none
+print *, ieee_value(1.0, 1) !E ieee_value
+end program a
+!@ g_two_names
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x, y)
+  type(integer, real), intent(in) :: x, y !E only one argument
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_optional
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, real), intent(in), optional :: x !E cannot be optional
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_local
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, intent(in) :: x
+  type(integer, real) :: z !E is not an argument
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_result
+module m; use iso_fortran_env; implicit none
+contains
+generic function f(x)
+  integer, intent(in) :: x
+  type(integer, real) :: f !E is not an argument
+end function
+end module
+program p; use m; implicit none; end program
+!@ g_not_generic
+module m; use iso_fortran_env; implicit none
+contains
+subroutine s(x)
+  type(integer, real), intent(in) :: x !E list of types is only possible
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_not_generic_kind
+module m; use iso_fortran_env; implicit none
+contains
+subroutine s(x)
+  integer([4, 8]), intent(in) :: x !E kind must be
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_not_generic_rank
+module m; use iso_fortran_env; implicit none
+contains
+subroutine s(x)
+  integer, rank(0:1), intent(in) :: x !E several ranks
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_one_type_select
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer), intent(in) :: x
+  select generic type (x) !E name of an argument with several types
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_scalar_kind_select
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer(int32), intent(in) :: x
+  select generic type (x) !E name of an argument with several types
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_fixed_rank_select
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(1), intent(in) :: x
+  select generic rank (x) !E name of an argument with several ranks
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_char_len
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(character(len=10), integer), intent(in) :: x !E length must be * or :
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_char_bare
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(character, integer), intent(in) :: x !E length must be given
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_kind_rank2
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer(reshape([4, 8, 4, 8], [2, 2])), intent(in) :: x !E array with one dimension
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_kind_bad
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer([4, 16]), intent(in) :: x !E unsupported kind
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_kind_var
+module m; use iso_fortran_env; implicit none
+integer :: k = 4
+contains
+generic subroutine s(x)
+  integer([4, k]), intent(in) :: x !E kind must be a constant
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_class_intrinsic
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  class(integer, real), intent(in) :: x !E class needs types
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_abstract
+module m; use iso_fortran_env; implicit none
+type, abstract :: a
+end type
+contains
+generic subroutine s(x)
+  type(a, integer), intent(in) :: x !E is abstract
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_rank_and_shape
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(1:2), intent(in) :: x(:) !E gives the dimensions already
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_rank_and_dim
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, dimension(:), rank(1:2), intent(in) :: x !E exclude each other
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_rank_negative
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(-1:2), intent(in) :: x !E cannot be negative
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_rank_max
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:max_rank() + 1), intent(in) :: x !E rank is too large
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_rank_open
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(1:), intent(in) :: x !E 
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_rank_local
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, intent(in) :: x
+  integer, rank(1) :: y !E the attribute rank is only possible
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_rank_result
+module m; use iso_fortran_env; implicit none
+contains
+generic function f(x) result(y)
+  integer, rank(0:1), intent(in) :: x
+  integer, rank(rank(x)) :: y !E the attribute rank is only possible
+end function
+end module
+program p; use m; implicit none; end program
+!@ g_rank_empty
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(1:0), intent(in) :: x !E is empty
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_typeof_before
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x, y)
+  typeof(y), intent(in) :: x !E must be declared before
+  integer, intent(in) :: y
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_typeof_unknown
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  typeof(z), intent(in) :: x !E is not declared before
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_typeof_any
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x, y)
+  class(*), intent(in) :: x
+  typeof(x), intent(in) :: y !E typeof is not possible
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_typeof_abstract
+module m; use iso_fortran_env; implicit none
+type, abstract :: a
+end type
+contains
+generic subroutine s(x, y)
+  class(a), intent(in) :: x
+  typeof(x), intent(in) :: y !E is abstract
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_classof_intrinsic
+module m; use iso_fortran_env; implicit none
+type :: t
+end type
+contains
+generic subroutine s(x, y)
+  type(integer, t), intent(in) :: x
+  classof(x), intent(in) :: y !E classof needs
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_twice
+module m; use iso_fortran_env; implicit none
+contains
+generic generic subroutine s(x) !E is given twice
+  integer, intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_pure_impure
+module m; use iso_fortran_env; implicit none
+contains
+generic pure impure subroutine s(x) !E exclude each other
+  integer, intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_nested
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, intent(in) :: x
+contains
+  generic subroutine u(y) !E cannot contain another
+  integer, intent(in) :: y
+  end subroutine
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_interface
+module m; use iso_fortran_env; implicit none
+abstract interface
+generic subroutine t(x) !E not possible in an interface
+integer, intent(in) :: x
+end subroutine
+end interface
+contains
+subroutine s(x)
+  integer, intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_external
+generic subroutine s(x) !E procedures belong into a module
+  integer, intent(in) :: x
+end subroutine
+program p; implicit none; end program
+!@ g_elemental_rank
+module m; use iso_fortran_env; implicit none
+contains
+elemental generic subroutine s(x) !E must be scalars
+  integer, rank(0:1), intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_bind
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x) bind(c) !E cannot have bind(c)
+  integer, intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_two_defaults
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:2), intent(in) :: x
+  select generic rank (x)
+  rank default
+  rank default !E more than one default
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_two_defaults_t
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, real), intent(in) :: x
+  select generic type (x)
+  declared type default
+  declared type default !E more than one default
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_same_type
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, real), intent(in) :: x
+  select generic type (x)
+  declared type is (integer)
+  declared type is (integer(4)) !E already a block for this type
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_same_type_out
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, real), intent(in) :: x
+  select generic type (x)
+  declared type is (real(8))
+  declared type is (double precision) !E already a block for this type
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_same_rank
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:2), intent(in) :: x
+  select generic rank (x)
+  rank (0:1)
+  rank (1:2) !E already a block for rank 1
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_guard_len
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, real), intent(in) :: x
+  select generic type (x)
+  declared type is (character(len=10)) !E length must be
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_guard_def
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, real), intent(in) :: x
+  select generic type (x)
+  declared type is (character(len=:)) !E length must be * here
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_guard_bare
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, real), intent(in) :: x
+  select generic type (x)
+  declared type is (character) !E length must be * here
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_guard_kinds
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, real), intent(in) :: x
+  select generic type (x)
+  declared type is (integer([4, 8])) !E one type and one kind
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_type_is
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, real), intent(in) :: x
+  select generic type (x)
+  type is (integer) !E 'declared type is (...)'
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_stmt_before
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:2), intent(in) :: x
+  select generic rank (x)
+  print *, 1 !E 'rank (...)' or 'rank default' expected
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_no_name
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:2), intent(in) :: x
+  select generic rank (x)
+  rank (0) here !E has no name
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_wrong_name
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:2), intent(in) :: x
+  a: select generic rank (x)
+  rank (0) b !E name does not match
+  end select a
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_end_name
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:2), intent(in) :: x
+  a: select generic rank (x)
+  end select !E the name 'a' expected
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_assoc
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:2), intent(in) :: x
+  select generic rank (y => x) !E name of an argument with several ranks
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_sel_dependent
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x, y)
+  integer, rank(0:1), intent(in) :: x
+  integer, rank(rank(x)), intent(in) :: y
+  select generic rank (y) !E name of an argument with several ranks
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_sel_plain
+module m; use iso_fortran_env; implicit none
+contains
+subroutine s(x)
+  integer, intent(in) :: x
+  select generic rank (x) !E only possible for an argument
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_unused
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x, y)
+  real([4, 8]), intent(in) :: x
+  real([4, 8]), intent(in) :: y
+  real :: r
+  r = real(mod(x, y)) !E mod
+  print *, r
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_unused_if
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, character(len=*)), intent(in) :: x
+  if (.false.) print *, x + 1 !E 
+
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_selected_bad
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  type(integer, real), intent(in) :: x
+  select generic type (x)
+  declared type is (real)
+  print *, iand(x, 1) !E integer argument expected
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_no_select
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:2), intent(in) :: x
+  print *, x(1) !E 
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_overlap
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:2), intent(in) :: x
+  print *, 1
+end subroutine
+generic subroutine s(x) !E could not distinguish
+  integer, rank(2:3), intent(in) :: x
+  print *, 2
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_fun_and_sub
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, intent(in) :: x
+end subroutine
+generic function s(x) result(y) !E functions and subroutines
+  real, intent(in) :: x
+  real :: y
+  y = x
+end function
+end module
+program p; use m; implicit none; end program
+!@ g_class_related
+module m; use iso_fortran_env; implicit none
+type :: a
+end type
+type, extends(a) :: b
+end type
+contains
+generic subroutine s(x) !E could not distinguish
+  class(a, b), intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_name_taken
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, intent(in) :: x
+end subroutine
+subroutine s(x) !E already the name of a generic
+  real, intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_name_taken2
+module m; use iso_fortran_env; implicit none
+contains
+subroutine s(x)
+  integer, intent(in) :: x
+end subroutine
+generic subroutine s(x) !E already declared
+  real, intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_in_generic_name
+module m; use iso_fortran_env; implicit none
+interface g
+  procedure s !E cannot be part of another generic name
+end interface
+contains
+generic subroutine s(x)
+  integer, intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_module_procedure
+module m; use iso_fortran_env; implicit none
+interface operator(.x.)
+  module procedure s !E is a generic name
+end interface
+contains
+generic subroutine s(x)
+  integer, intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_operator_all
+module m; use iso_fortran_env; implicit none
+interface operator(-)
+  procedure s !E redefines the intrinsic
+end interface
+contains
+generic function s(x) result(y)
+  type(integer, real), intent(in) :: x
+  integer :: y
+  y = 1
+end function
+end module
+program p; use m; implicit none; end program
+!@ g_as_argument
+module m; use iso_fortran_env; implicit none
+contains
+generic function f(x) result(y)
+  real, intent(in) :: x
+  real :: y
+  y = x
+end function
+subroutine u(g)
+  interface
+  function g(x) result(y)
+  real, intent(in) :: x
+  real :: y
+  end function
+  end interface
+  print *, g(1.0)
+end subroutine
+end module
+program p; use m; implicit none
+  call u(f) !E 
+end program
+!@ g_no_fit
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:1), intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none
+  call s(1.5) !E 
+end program
+!@ g_no_fit_rank
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x)
+  integer, rank(0:1), intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none
+  call s(reshape([1], [1, 1])) !E 
+end program
+!@ g_bound
+module m; use iso_fortran_env; implicit none
+type :: t
+contains
+  procedure, nopass :: s !E 
+end type
+contains
+generic subroutine s(x)
+  integer, intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_by_keyword
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x, a)
+  type(integer, real), intent(in) :: x
+  logical, intent(in) :: a
+end subroutine
+generic subroutine s(a, x) !E could not distinguish
+  logical, intent(in) :: a
+  type(real, character(len=*)), intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_optional_length
+module m; use iso_fortran_env; implicit none
+contains
+generic subroutine s(x, c)
+  type(integer, real), intent(in) :: x
+  character(len=*), intent(in), optional :: c
+  typeof(c) :: d !E optional
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_guard_abstract
+module m; use iso_fortran_env; implicit none
+type, abstract :: a
+end type
+type :: b
+end type
+contains
+generic subroutine s(x)
+  class(a, b), intent(in) :: x
+  select generic type (x)
+  declared type is (a) !E is abstract
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_class_sequence
+module m; use iso_fortran_env; implicit none
+type :: a
+end type
+type :: b
+sequence
+integer :: i
+end type
+contains
+generic subroutine s(x)
+  class(a, b), intent(in) :: x !E cannot be extended
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_once
+module m; use iso_fortran_env; implicit none
+contains
+non_recursive generic subroutine s(x)
+  integer, rank(0:1), intent(in) :: x
+  select generic rank (x)
+  rank (1)
+  call s(x(1)) !E cannot call itself
+  end select
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_once_twice
+module m; use iso_fortran_env; implicit none
+contains
+recursive non_recursive generic subroutine s(x) !E exclude each other
+  integer, intent(in) :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_elemental_alloc
+module m; use iso_fortran_env; implicit none
+contains
+elemental generic subroutine s(x) !E cannot be allocatable
+  type(integer, real), intent(in), allocatable :: x
+end subroutine
+end module
+program p; use m; implicit none; end program
+!@ g_elemental_length
+module m; use iso_fortran_env; implicit none
+contains
+elemental generic function f(x) result(y) !E cannot depend on the value
+  type(integer), intent(in) :: x
+  character(len=x) :: y
+  y = "a"
+end function
+end module
+program p; use m; implicit none; end program
+!@ pdt1
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t) :: a    !E the parameter 'k' of type 't' has no value and no default
+end program p
+!@ pdt2
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(q=3)) :: a    !E type 't' has no parameter 'q'
+end program p
+!@ pdt3
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(4, k=8)) :: a    !E the parameter 'k' has two values
+end program p
+!@ pdt4
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(4, 3, 2)) :: a    !E too many parameters for type 't'
+end program p
+!@ pdt5
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(4.0)) :: a    !E the value of the parameter 'k' must be an integer
+end program p
+!@ pdt6
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  integer :: i
+  type(t(i)) :: a    !E the value of the kind parameter 'k' must be an integer constant expression
+end program p
+!@ pdt7
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(k=4, 3)) :: a    !E values without a name must come first
+end program p
+!@ pdt8
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0    !E unsupported kind
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(3)) :: a
+end program p
+!@ pdt9
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(plain(4)) :: a    !E type 'plain' has no parameters
+end program p
+!@ pdt10
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(4)) :: a
+  type(t(8)) :: b
+  a = b    !E type mismatch: cannot convert type(t(k=8,n=3)) to type(t(k=4,n=3))
+end program p
+!@ pdt11
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(4)) :: a
+  a%k = 8    !E a variable is required here
+end program p
+!@ pdt12
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(*)) :: a    !E 'k' is a kind parameter; it needs a constant value
+end program p
+!@ pdt13
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(4)) :: a
+  a = t([1.0, 2.0, 3.0])    !E type 't' needs its parameters: t(parameters)(components)
+end program p
+!@ pdt14
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t()) :: a    !E the value of a type parameter expected before ')'
+end program p
+!@ pdt15
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(4)) :: a
+  a = t(4)([1.0, 2.0])    !E array shapes differ
+end program p
+!@ pdt16
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type :: u(k)    !E the type parameter 'k' is not declared at the start of the definition: integer, kind (or len) :: k
+    integer :: i
+  end type u
+end program p
+!@ pdt17
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type :: u(k)
+    integer, kind :: k, j    !E 'j' is not in the list of the parameters of type 'u'
+  end type u
+end program p
+!@ pdt19
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type :: u(k, k)    !E the parameter 'k' occurs twice
+    integer, kind :: k
+  end type u
+end program p
+!@ pdt20
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type :: u(k)    !E the type parameter 'k' is not declared at the start of the definition: integer, kind (or len) :: k
+    real :: y
+    integer, kind :: k
+  end type u
+end program p
+!@ pdt21
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type :: u(k)
+    integer, kind :: k = 4
+    integer :: k    !E 'k' is already a parameter of the type
+  end type u
+end program p
+!@ pdt22
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type :: u(k)
+    integer, kind :: k = 4
+    real(k) :: a(z)    !E 'z' is not declared
+  end type u
+end program p
+!@ pdt23
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type :: u(k)
+    integer, kind :: k = 4
+    type(u(k + 1)), pointer :: a => null()    !E type 'u' needs itself with more and more parameters
+  end type u
+end program p
+!@ pdt24
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type, bind(c) :: u(k)    !E a type with bind(c) cannot have parameters
+    integer, kind :: k = 4
+    integer :: a
+  end type u
+end program p
+!@ pdt25
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  block
+    integer, parameter :: j = 4
+    type(t(j)) :: a    !E the parameters of type 't' must be known outside of the block construct; declare the constant in front of the statements
+    print *, a%x
+  end block
+end program p
+!@ pdt26
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type :: u(k)    !E 'end type' is missing
+    integer, kind :: k
+end program p
+!@ pdt27
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  class(*), allocatable :: c
+  select type (c)
+  type is (t)    !E the parameter 'k' of type 't' has no value and no default
+    print *, 1
+  end select
+end program p
+!@ pdt28
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t), allocatable :: a    !E the parameter 'k' of type 't' has no value and no default
+end program p
+!@ pdt29
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type :: u(k)
+    integer, kind :: k = 4
+  end type v    !E name does not match 'u'
+end program p
+!@ pdt30
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t(4)) :: a
+  print *, a%z    !E 'z' is not a component of type(t(k=4,n=3))
+end program p
+!@ pdt31
+module m
+  implicit none
+  type :: t(k, n)
+    integer, kind :: k, n = 3
+    real(k) :: x(n) = 0
+  end type t
+  type :: plain
+    integer :: i = 0
+  end type plain
+end module m
+program p
+  use m
+  implicit none
+  type(t([4, 8])) :: a    !E the value of the kind parameter 'k' must be an integer constant expression
+end program p
+!@ len1
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(4)) :: a    !E the parameter 'n' of type 'v' has no value and no default
+end program p
+!@ len2
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(4, *)) :: a    !E * as a length parameter is only possible for arguments: 'a'
+end program p
+!@ len3
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(n=:)) :: a    !E (:) as a length parameter needs the attribute allocatable or pointer: 'a'
+end program p
+!@ len4
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  integer :: i = 3
+  type(v(4, i)) :: a    !E the length parameters of 'a' must be constant here
+end program p
+!@ len5
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(4, 2.5)) :: a    !E the value of the parameter 'n' must be an integer
+end program p
+!@ len6
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(n=3)) :: a
+  a%n = 4    !E a variable is required here
+end program p
+!@ len7
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(n=3)) :: a
+  allocate (a%x(4))    !E 'a%x' is not allocatable; its shape is given by the length parameters
+end program p
+!@ len8
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(n=3)) :: a
+  deallocate (a%x)    !E 'a%x' is not allocatable; its shape is given by the length parameters
+end program p
+!@ len9
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(n=3)) :: a
+  print *, allocated(a%x)    !E 'allocated' needs an allocatable variable
+end program p
+!@ len10
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(n=:)), allocatable :: a
+  allocate (a)    !E the length parameters of 'a' are missing: allocate (type(parameters) :: ...)
+end program p
+!@ len11
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(n=:)), allocatable :: a
+  allocate (v(4, *) :: a)    !E the length parameters need values here
+end program p
+!@ len12
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(v(n=:)), allocatable :: a
+  allocate (v(8, 3) :: a)    !E wrong type for 'a'
+end program p
+!@ len13
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(w), parameter :: a = w(2)([1, 2])    !E constants of types with length parameters are not supported: 'a'
+end program p
+!@ len14
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(w) :: a
+  a = w(2)()    !E component 'y' has no value
+end program p
+!@ len15
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(w) :: a
+  a = w([1, 2, 3], 3)    !E too many values for type(w(*))
+end program p
+!@ len16
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(w) :: a
+  a = w(*)([1, 2])    !E a constructor of type 'w' needs values for * and :
+end program p
+!@ len17
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(w) :: a
+  a = w(2)(n=3, y=1)    !E 'n' is not a component of type(w(*))
+end program p
+!@ len18
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type :: u
+    type(w(*)) :: a    !E the length parameters of 'a' need values; * and : are not possible here
+  end type u
+end program p
+!@ len19
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type :: u
+    type(w(k)) :: a    !E 'k' is not declared
+  end type u
+end program p
+!@ len20
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type :: u(n)
+    integer, len :: n
+    real :: a(z)    !E 'z' is not declared
+  end type u
+end program p
+!@ len21
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type :: u(n)
+    integer, len :: n
+    real :: a(n / 2.0)    !E array bound must be an integer
+  end type u
+end program p
+!@ len22
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type :: u(n)
+    integer, len :: n
+    real(n) :: a    !E kind must be an integer constant expression
+  end type u
+end program p
+!@ len23
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type :: u(n)
+    integer, len :: n
+    real :: a(n) = "x"    !E type mismatch: cannot convert character to real(4)
+  end type u
+  type(u(3)) :: b
+end program p
+!@ len24
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type :: u(n)
+    integer, len :: n
+    character(len=n), allocatable :: a    !E the length of 'a' must be constant or ':'
+  end type u
+end program p
+!@ len25
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  block
+    type :: u(n)
+      integer, len :: n    !E a type with length parameters cannot be defined in a block construct
+      real :: a(n)
+    end type u
+  end block
+end program p
+!@ len26
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  class(*), allocatable :: c
+  select type (c)
+  type is (w(3))    !E the length parameters must be * here
+    print *, 1
+  end select
+end program p
+!@ len27
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(w) :: a(3)
+  print *, a%y(1)    !E the size of 'y' depends on length parameters; use a loop for the array of objects
+end program p
+!@ len28
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type :: u(n)
+    integer, len, kind :: n    !E 'kind' or 'len' expected as the only attribute of a type parameter
+  end type u
+end program p
+!@ len29
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(w) :: a
+  integer, allocatable :: b(:)
+  call move_alloc(b, a%y)    !E move_alloc needs allocatable variables
+end program p
+!@ len30
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+  type(w) :: a
+  call s(a%y)    !E argument 'b' must be allocatable
+contains
+  subroutine s(b)
+    integer, allocatable, intent(inout) :: b(:)
+    b = [1]
+  end subroutine s
+end program p
+!@ len31
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+contains
+  subroutine s(b)
+    class(w(*)), intent(out) :: b    !E class(...), intent(out) is not supported for types with length parameters; use intent(inout): 'b'
+    b%y = 1
+  end subroutine s
+end program p
+!@ len32
+module m
+  implicit none
+  type :: v(k, n)
+    integer, kind :: k = 4
+    integer, len :: n
+    real(k) :: x(n) = 0
+  end type v
+  type :: w(n)
+    integer, len :: n = 2
+    integer :: y(n)
+  end type w
+end module m
+program p
+  use m
+  implicit none
+contains
+  subroutine s(b)
+    type(w(*)), intent(in) :: b
+    b%y(1) = 1    !E intent(in) argument 'b%y' cannot be changed
+  end subroutine s
+end program p
+!@ len33
+module m
+  implicit none
+  type :: w(n)
+    integer, len :: n
+  contains
+    procedure :: s    !E the length parameters of the argument 'b' of 's' must be *
+  end type w
+contains
+  subroutine s(b)
+    class(w(3)), intent(in) :: b
+    print *, b%n
+  end subroutine s
+end module m
+program p
+end program p

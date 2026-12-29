@@ -1,0 +1,17 @@
+# programs, and what gfortran, ifx, mkrt and selfhost leave
+*.exe
+/enfor
+/dos/
+/self/
+*.obj
+*.o
+*.mod
+*.smod
+rt/*.bin
+rt/*.elf
+/src/mkrt
+wasm/enfor.html
+*.wasm
+__pycache__/
+fort.*
+.DS_Store

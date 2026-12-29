@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>enfor ブラウザ版</title>
+<meta name="claude:search" content="A Fortran compiler that runs entirely in the browser. Type or pick a modern Fortran program, press the run button, and it is translated to WebAssembly and executed on the page, with errors marked by line. A punched card shows the current source line, and output appears on green-striped printer paper. Also called a Fortran playground or online compiler.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+JP:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#151a17);--ink:light-dark(#1b211d,#e6ece7);--soft:light-dark(#5a655d,#9fb0a4);--line:light-dark(#cfd8d1,#35403a);
+--card:light-dark(#f1dfae,#d9c48c);--cardink:#4a3a17;--bar:light-dark(#dff0e0,#1f3126);--red:light-dark(#b3261e,#ff8a80);--go:light-dark(#176b3a,#3fae6d);--goink:light-dark(#fff,#06150c);
+--key:light-dark(#12508f,#8fc1f5);--str:light-dark(#8a4b00,#e9b872);--com:light-dark(#5a7a62,#86a890);--num:light-dark(#8a1f6a,#eba0d3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans JP","Hiragino Sans","Yu Gothic UI",sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.mono,textarea,pre{font-family:"IBM Plex Mono",Consolas,Menlo,"MS Gothic",monospace}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+header{background:var(--card);color:var(--cardink);padding:14px max(16px,2.5vw) 12px;border-bottom:1px solid #0003}
+header div{max-width:1500px;margin:auto}
+h1{font-size:32px;line-height:1.05;margin:0 0 4px;font-weight:600}
+header p{margin:0 0 10px;max-width:62ch}
+#punch{display:block;width:100%;height:auto;aspect-ratio:80/19}
+@media(min-width:900px){header div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.1fr);column-gap:32px;align-items:center}h1{align-self:end;font-size:44px}header p{align-self:start;margin:0}#punch{grid-column:2;grid-row:1/3}}
+</style>
+<header><div>
+<h1>enfor</h1>
+<p>Fortranコンパイラそのものが、このページの中で動いています。書いたプログラムはWebAssemblyに翻訳され、その場で実行されます。</p>
+<svg id="punch" viewBox="0 0 800 190" role="img" aria-label="カーソルのある行をパンチカードで表したもの"></svg>
+</div></header>
+
+<style>
+main{max-width:1500px;margin:auto;padding:14px max(16px,2.5vw) 40px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}.tools{grid-column:1/-1}}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.tools>*{min-height:44px}
+button{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:0 16px;cursor:pointer;min-height:44px}
+#run{background:var(--go);color:var(--goink);border-color:var(--go);font-weight:600;padding:0 26px}
+button:disabled{opacity:.5;cursor:default}
+select,input[type=text]{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:0 10px;min-height:44px;font-size:16px;max-width:100%}
+.check{display:flex;gap:8px;align-items:center;cursor:pointer}.check input{width:20px;height:20px;accent-color:var(--go)}
+#state{color:var(--soft);flex:1 1 200px;display:flex;align-items:center}
+h2{font-size:16px;margin:0 0 6px;font-weight:600}
+</style>
+<main>
+<div class="tools">
+<button id="run" disabled>実行</button><button id="stop" disabled>停止</button>
+<select id="sample" aria-label="見本を選ぶ"></select>
+<label class="check"><input type="checkbox" id="gpu" checked>GPUで計算（WebGPU）</label>
+<label class="check"><input type="checkbox" id="check">実行時の検査（-check）</label>
+<span id="state" role="status">コンパイラを準備しています…</span>
+</div>
+
+<style>
+.edit{border:1px solid var(--line);border-radius:6px;height:min(68vh,760px);overflow:auto;position:relative;font-size:16px;line-height:24px}
+.sheet{position:relative;min-width:100%;width:max-content;min-height:100%;padding:8px 0 8px 58px}
+#nums{position:absolute;left:0;top:8px;width:46px;text-align:right;color:var(--soft);margin:0;font-size:13px;line-height:24px;user-select:none}
+#nums .bad{color:var(--red);font-weight:600}
+#shade{margin:0;white-space:pre;min-height:24px;padding-right:24px;overflow:visible;font:inherit;font-family:"IBM Plex Mono",Consolas,Menlo,"MS Gothic",monospace}
+#code{position:absolute;inset:8px 0 0 58px;width:calc(100% - 58px);height:calc(100% - 8px);border:0;padding:0;margin:0;background:none;color:transparent;caret-color:var(--ink);resize:none;white-space:pre;overflow:hidden;outline:0;line-height:24px;font-size:16px}
+.edit:focus-within{outline:2px solid var(--go)}
+.head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}.head h2{margin:0 auto 0 0}
+#shade .bad{background:color-mix(in srgb,var(--red) 18%,transparent)}
+#shade b{font-weight:400;color:var(--key)}#shade i{font-style:normal;color:var(--str)}#shade s{text-decoration:none;color:var(--com)}#shade u{text-decoration:none;color:var(--num)}
+</style>
+<section><div class="head"><h2 id="t1">プログラム</h2>
+<button id="back" hidden>前のプログラムに戻す</button><button id="open">開く</button><button id="keep">保存</button></div>
+<div class="edit"><div class="sheet mono"><pre id="nums" aria-hidden="true"></pre><pre id="shade" aria-hidden="true"></pre>
+<textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-labelledby="t1"></textarea></div></div>
+</section>
+
+<style>
+#paper{border:1px solid var(--line);border-radius:6px;min-height:144px;max-height:min(68vh,760px);overflow:auto;font-size:15px;line-height:24px;padding:0 14px 0 34px;position:relative;
+background:radial-gradient(circle at 16px 12px,var(--line) 5px,#0000 5.5px) 0 0/100% 48px local,repeating-linear-gradient(var(--bg) 0 72px,var(--bar) 72px 144px) local}
+#out{margin:0;white-space:pre;min-height:100%;width:max-content;min-width:100%}
+#out .err{color:var(--red)}#out button{all:unset;color:var(--red);cursor:pointer;text-decoration:underline}#out .note{color:var(--soft);text-decoration:none}
+#files{display:grid;gap:12px;margin-top:12px}#files canvas{max-width:100%;height:auto;border:1px solid var(--line);image-rendering:pixelated}
+#files figure{margin:0}.frame{overflow:hidden;border:1px solid var(--line);line-height:0}.frame canvas{border:0;width:100%;touch-action:none;cursor:grab;transform-origin:0 0}.zoom{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}figcaption{color:var(--soft);font-size:14px}
+</style>
+<section><h2>結果</h2>
+<div id="paper"><pre id="out" class="mono" aria-live="polite"></pre></div>
+<div id="files"></div></section>
+
+<style>
+.more{grid-column:1/-1;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.more textarea{width:100%;min-height:92px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:8px 10px;font-size:16px}
+.more p,.more ul{margin:0;color:var(--soft)}.more ul{padding-left:1.2em}.more .mono{color:var(--ink)}#list{display:grid;gap:6px;margin:8px 0}.file{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--soft);font-size:14px}.file .mono{color:var(--ink);overflow-wrap:anywhere}.file button{margin-left:auto;padding:0 12px}.file+pre{margin:4px 0 0;padding:8px 10px;max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:6px;font-size:13px;line-height:1.5}#save{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+</style>
+<div class="more">
+<section id="datas"><h2>データファイル</h2><p>手元のファイルを加えると、プログラムから <span class="mono">open (..., file='名前')</span> で読めます。ファイルはこのブラウザの中だけで使い、どこにも送信しません。元のファイルは変わりません。</p>
+<div id="list"></div><button id="add">ファイルを加える</button></section>
+<section><h2><label for="stdin">標準入力（read で読む内容）</label></h2><textarea id="stdin" spellcheck="false"></textarea></section>
+<section><h2>使い方</h2><ul>
+<li>Ctrl＋Enter（MacはCommand＋Enter）でも実行できます。</li>
+<li>プログラムが <span class="mono">.pgm</span> か <span class="mono">.ppm</span> のファイルを書くと、画像として表示します。</li>
+<li><span class="mono">do concurrent</span> は、GPUで計算できるものをWebGPUに渡します。<span class="mono">real(4)</span> と <span class="mono">integer(4)</span> のループが対象です。<span id="nogpu"></span></li>
+<li>プログラムが書いたファイルは「結果」の下に並び、保存できます。次の実行には残りません。</li>
+<li>ファイルをページの上に落としても開けます。<span class="mono">.f90</span> はプログラム、ほかはデータになります。</li>
+<li>入力した内容はこのブラウザの中だけに残り、どこにも送信されません。</li></ul></section>
+<section><h2>この言語について</h2>
+<p>現代的なFortranだけを残したサブセットです。古い書き方を捨てて言語を小さくする方針は、Lahey社のELF90（Essential Lahey Fortran 90）にならいました。何を残し何を捨てるかは、作者（というよりClaude Opus 5.6への注文主）の好みで決めています。</p><ul>
+<li>捨てたもの：固定形式、暗黙の型、<span class="mono">goto</span> と文番号、<span class="mono">common</span>、<span class="mono">equivalence</span>、<span class="mono">data</span>、<span class="mono">namelist</span>、外部手続き、<span class="mono">real*8</span> 形式</li>
+<li>必ず書くもの：<span class="mono">implicit none</span>、仮引数の <span class="mono">intent</span>（または <span class="mono">value</span>）、<span class="mono">sum(a, dim=1)</span> のような <span class="mono">dim=</span> や <span class="mono">kind=</span></li>
+<li>残したもの：配列演算、<span class="mono">where</span>、<span class="mono">forall</span>、<span class="mono">do concurrent</span>、派生型と <span class="mono">class</span>、<span class="mono">submodule</span>、<span class="mono">block</span>、<span class="mono">associate</span> など</li>
+<li>先取りしたもの：Fortran 2028の草案（J3/26-007r1）にある総称手続き <span class="mono">generic subroutine</span> と <span class="mono">select generic type</span>。日本の提案がもとになった機能の試作で、規格が決まるまでに変わることがあります。</li></ul><p>コンパイラのソース、説明書、手元の機械で使う実行ファイルは <a href="https://github.com/f66blog/enlightening-fortran">GitHub</a> にあります。</p></section>
+<section id="cannot" hidden><h2>保存</h2><p>この場所では、プログラムと翻訳結果を保存できません。公開ページで開くと保存できます。</p></section>
+<section id="saving" hidden><h2>翻訳結果を保存</h2><p>同じコンパイラが、ほかの環境用の実行ファイルも作れます。</p><div id="save">
+<button data-o="-wasm" data-n="wasm">WebAssembly</button><button data-o="-win" data-n="exe">Windows 64ビット</button><button data-o="-linux" data-n="">Linux</button><button data-o="-arm64" data-n="">Linux（ARM 64ビット）</button><button data-o="-riscv64" data-n="">Linux（RISC-V 64ビット）</button><button data-o="-mac" data-n="">macOS（Appleシリコン）</button><button data-o="-dos" data-n="exe">DOS</button></div><p>LinuxとmacOSでは、保存したファイルを使う前に <span class="mono">chmod +x ファイル名</span> としてください。macOSではさらに <span class="mono">xattr -d com.apple.quarantine ファイル名</span> が要ります（ブラウザから保存した、公証のないプログラムのため）。</p></section>
+</div>
+</main>
+/*COMPILER*/
+<script type="text/plain" id="host">/*HOST*/</script>
+<script type="text/plain" id="gpucode">/*WEBGPU*/</script>
+<script type="text/plain" id="job">
+let compiler, gpu = null, gpuNotes = [], kept = null;
+const text = new TextDecoder();
+const send = (kind, data) => postMessage({ kind, data });
+async function load(source) {
+  let bytes;
+  if (source.packed) {
+    const raw = Uint8Array.from(atob(source.packed), c => c.charCodeAt(0));
+    bytes = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  } else bytes = source.bytes;
+  compiler = await WebAssembly.compile(bytes);
+  try { gpu = await EnforGPU.create(n => gpuNotes.push(n)); } catch (e) { gpuNotes.push(String(e.message || e)); }
+  send('ready', { gpu: !!gpu, why: gpuNotes.join('、') });
+}
+async function translate(m, options, name) {
+  const files = new MemoryFiles();
+  files.put('main.f90', new TextEncoder().encode(m.code));
+  let said = '';
+  const t = performance.now();
+  const p = new EnforProgram({ files, stdout: b => { said += text.decode(b); } });
+  const code = await p.runLarge(compiler, ['enfor', ...options, '-o', name, 'main.f90']);
+  return { code, said, result: files.get(name), ms: performance.now() - t };
+}
+onmessage = async e => {
+  const m = e.data;
+  try {
+    if (m.kind === 'load') return await load(m.source);
+    if (m.kind === 'save') {
+      const r = await translate(m, [m.option], 'main.out');
+      return send('saved', { ...r, result: r.result && r.result.slice(), name: m.name });
+    }
+    const options = ['-wasm'].concat(m.check ? ['-check'] : [], m.gpu && gpu ? ['-gpu'] : []), key = options + m.code;
+    if (!kept || kept.key !== key) {
+      kept = null;
+      const r = await translate(m, options, 'main.wasm');
+      send('translated', { code: r.code, said: r.said, ms: r.ms, size: r.result ? r.result.length : 0 });
+      if (r.code !== 0) return;
+      kept = { key, module: await WebAssembly.compile(r.result), gpu: options.includes('-gpu') };
+    } else send('again');
+    const module = kept.module;
+    gpuNotes = [];
+    const files = new MemoryFiles();
+    for (const [n, b] of m.files) files.put(n, b.slice());
+    const same = (a, b) => a && a.length === b.length && a.every((v, i) => v === b[i]);
+    const written = () => files.names().filter(n => { const f = m.files.find(x => MemoryFiles.clean(x[0]) === n); return !f || !same(f[1], files.get(n)); });
+    let input = new TextEncoder().encode(m.input), at = 0, held = [], size = 0;
+    const flush = () => { if (size) { send('output', held); held = []; size = 0; } };
+    let last = performance.now();
+    const write = err => b => {
+      held.push([err, b]);
+      size += b.length;
+      if (size > 60000 || performance.now() - last > 50) { flush(); last = performance.now(); }
+    };
+    const p = new EnforProgram({ files, gpu: kept.gpu ? gpu : null, stdout: write(0), stderr: write(1), env: { TZ: m.zone },
+      stdin: n => { const d = input.subarray(at, at + n); at += d.length; return d; } });
+    const t = performance.now();
+    const code = await p.runAsync(module, ['main']);
+    flush();
+    send('done', { code, runs: kept.gpu ? gpu.runs : 0, gpuTime: kept.gpu ? gpu.time : 0, notes: gpuNotes, ms: performance.now() - t, files: written().map(n => [n, files.get(n).slice()]) });
+  } catch (x) { send('failed', String(x && x.message || x)); }
+};
+</script>
+<script>
+{
+const $ = id => document.getElementById(id), code = $('code'), out = $('out'), state = $('state');
+const samples = /*SAMPLES*/[];
+const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const keep = (k, v) => { try { localStorage.setItem('enfor.' + k, v); } catch (e) { /* private mode */ } };
+const kept = k => { try { return localStorage.getItem('enfor.' + k); } catch (e) { return null; } };
+
+// ---- editor
+const WORDS = new Set(('program module submodule contains end subroutine function call return use only import implicit none integer real complex logical character type class procedure interface abstract extends ' +
+  'if then else elseif endif do while concurrent enddo exit cycle select case default where elsewhere forall associate block stop error allocate deallocate nullify print write read open close inquire rewind flush ' +
+  'intent in out inout parameter allocatable pointer target save optional value dimension public private protected generic operator assignment result pure simple elemental recursive final deferred nopass pass is local shared reduce kind len typeof classof declared rank').split(' '));
+let bad = 0;
+function shade(line) {
+  let r = '', rest = line, m;
+  while (rest) {
+    if ((m = /^!.*/.exec(rest))) r += '<s>' + esc(m[0]) + '</s>';
+    else if ((m = /^('([^']|'')*'?|"([^"]|"")*"?)/.exec(rest))) r += '<i>' + esc(m[0]) + '</i>';
+    else if ((m = /^[A-Za-z_]\w*/.exec(rest))) r += WORDS.has(m[0].toLowerCase()) ? '<b>' + m[0] + '</b>' : m[0];
+    else if ((m = /^\d+(\.\d*)?([edED][+-]?\d+)?(_\w+)?/.exec(rest))) r += '<u>' + m[0] + '</u>';
+    else { m = [rest[0]]; r += esc(rest[0]); }
+    rest = rest.slice(m[0].length);
+  }
+  return r;
+}
+function draw() {
+  const lines = code.value.split('\n');
+  $('shade').innerHTML = lines.map((l, i) => (i + 1 === bad ? '<span class="bad">' + (shade(l) || ' ') + '</span>' : shade(l)) + '\n').join('');
+  $('nums').innerHTML = lines.map((l, i) => i + 1 === bad ? '<span class="bad">' + (i + 1) + '</span>' : i + 1).join('\n');
+  punch();
+}
+// ---- the line with the cursor as a card in the code of the IBM 029 card punch
+const ROWS = {};
+'ABCDEFGHI'.split('').forEach((c, i) => ROWS[c] = [12, i + 1]);
+'JKLMNOPQR'.split('').forEach((c, i) => ROWS[c] = [11, i + 1]);
+'STUVWXYZ'.split('').forEach((c, i) => ROWS[c] = [0, i + 2]);
+'0123456789'.split('').forEach((c, i) => ROWS[c] = [i]);
+Object.assign(ROWS, { '&': [12], '-': [11], '/': [0, 1], '.': [12, 3, 8], '<': [12, 4, 8], '(': [12, 5, 8], '+': [12, 6, 8], '|': [12, 7, 8], '!': [11, 2, 8], '$': [11, 3, 8],
+  '*': [11, 4, 8], ')': [11, 5, 8], ';': [11, 6, 8], ',': [0, 3, 8], '%': [0, 4, 8], '_': [0, 5, 8], '>': [0, 6, 8], '?': [0, 7, 8], ':': [2, 8], '#': [3, 8], '@': [4, 8], "'": [5, 8], '=': [6, 8], '"': [7, 8] });
+let shown = null;
+function punch() {
+  const s = code.value, a = s.lastIndexOf('\n', code.selectionStart - 1) + 1, e = s.indexOf('\n', a);
+  const line = s.slice(a, e < 0 ? s.length : e).slice(0, 80);
+  if (line === shown) return;
+  shown = line;
+  let g = '<path d="M14 2H798V188H2V20Z" fill="#f8ebc6" stroke="#9c8246"/>';
+  for (let r = 0; r < 10; r++) g += `<text x="400" y="${59 + 13 * r}" text-anchor="middle" font-size="8" fill="#b49a5a" font-family="monospace" textLength="768">${String(r).repeat(80)}</text>`;
+  [...line].forEach((c, i) => {
+    const x = 16 + 9.6 * i;
+    g += `<text x="${x + 4.8}" y="16" text-anchor="middle" font-size="11" fill="#4a3a17" font-family="monospace">${esc(c)}</text>`;
+    for (const r of ROWS[c.toUpperCase()] || []) {
+      const y = r === 12 ? 23 : r === 11 ? 36 : 49 + 13 * r;
+      g += `<rect x="${x + 2.2}" y="${y}" width="5.2" height="10.5" fill="#2d2411"/>`;
+    }
+  });
+  $('punch').innerHTML = g;
+}
+function changed() { bad = 0; keep('code', code.value); draw(); }
+code.addEventListener('input', changed);
+document.addEventListener('selectionchange', () => { if (document.activeElement === code) punch(); });
+code.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
+  else if (e.key === 'Enter' && !e.isComposing) {            // the same indentation as before
+    const a = code.value.lastIndexOf('\n', code.selectionStart - 1) + 1, m = /^ */.exec(code.value.slice(a, code.selectionStart))[0];
+    e.preventDefault();
+    document.execCommand('insertText', false, '\n' + m);
+  } else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); document.execCommand('insertText', false, '  '); }
+});
+function first() {                             // the card shows the first line of the main program at the start
+  const m = /^\s*(program|module)\b.*$/im.exec(code.value), at = m ? m.index + m[0].length : 0;
+  code.setSelectionRange(at, at);
+}
+function goTo(n) {
+  const at = code.value.split('\n').slice(0, n - 1).join('\n').length + (n > 1 ? 1 : 0);
+  code.focus();
+  code.setSelectionRange(at, at);
+  document.querySelector('.edit').scrollTop = 24 * (n - 6);
+}
+
+// ---- the compiler works in another thread, so that a program can be stopped
+let worker, source, busy = false, started = 0, decoder;
+function begin() {
+  const parts = [$('host').textContent, '\n', $('gpucode').textContent, '\n', $('job').textContent];
+  let known = false;                           // has it answered?
+  const start = w => {
+    worker = w;
+    w.onmessage = e => { known = true; answer(e); };
+    w.postMessage({ kind: 'load', source });
+  };
+  if (alone) return start(here(parts));
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob(parts, { type: 'text/javascript' })));
+    w.onerror = e => {
+      if (known) { state.textContent = '動かせませんでした: ' + e.message; return; }
+      e.preventDefault();
+      w.terminate();
+      alone = true;
+      start(here(parts));
+    };
+    start(w);
+  } catch (e) {                                // some previews do not allow workers
+    alone = true;
+    start(here(parts));
+  }
+}
+let alone = false;                             // no other thread: programs work, but cannot be stopped
+function here(parts) {
+  const w = { terminate() {}, onmessage: null };
+  const s = document.createElement('script');
+  s.textContent = 'window.enforJob = function (postMessage) {\nlet onmessage;\n' + parts.join('') + '\nreturn onmessage;\n};';
+  document.body.append(s);
+  s.remove();
+  const job = window.enforJob(m => setTimeout(() => w.onmessage({ data: m })));
+  w.postMessage = m => setTimeout(() => job({ data: m }), 30);
+  return w;
+}
+function idle(on) { busy = !on; $('run').disabled = !on; $('stop').disabled = on || alone; document.querySelectorAll('#save button').forEach(b => b.disabled = !on); }
+function print(s, err) {
+  const n = document.createElement('span');
+  if (err) n.className = 'err';
+  n.textContent = s;
+  out.append(n);
+  if (out.childNodes.length > 4000) out.firstChild.remove();
+  $('paper').scrollTop = $('paper').scrollHeight;
+}
+function messages(said) {                      // errors of the compiler, with the line
+  for (const l of said.split('\n')) {
+    const m = /^main\.f90:(\d+): (.*)/.exec(l);
+    if (!m) { if (l && !/^main\.\w+: \d+ lines/.test(l)) print(l + '\n', /error/.test(l)); continue; }
+    const b = document.createElement('button');
+    b.textContent = m[1] + '行目: ' + m[2];
+    b.onclick = () => goTo(+m[1]);
+    out.append(b, '\n');
+    if (!/error/.test(m[2])) b.className = 'note';
+    if (!bad && /error/.test(m[2])) { bad = +m[1]; draw(); }
+  }
+}
+function answer(e) {
+  const { kind, data } = e.data;
+  if (kind === 'ready') {
+    if (data.gpu) $('gpu').parentNode.hidden = false;
+    else { $('gpu').checked = false; $('gpu').disabled = true; $('gpu').parentNode.title = data.why; $('nogpu').textContent = 'GPUは使えません：' + data.why; }
+    idle(true);
+    if (started++ === 0) run(); else state.textContent = '停止しました';
+  } else if (kind === 'translated') {
+    messages(data.said);
+    if (data.code !== 0) { state.textContent = '翻訳できませんでした'; idle(true); return; }
+    state.dataset.t = `翻訳 ${(data.ms / 1000).toFixed(2)}秒（${Math.round(data.size / 1024)} KB）`;
+    state.textContent = state.dataset.t + '、実行中…';
+  } else if (kind === 'again') {
+    state.dataset.t = '翻訳済み';
+  } else if (kind === 'output') {
+    let s = '', was = data[0][0];
+    for (const [err, b] of data) {
+      if (err !== was) { print(s, was); s = ''; was = err; }
+      s += decoder.decode(b, { stream: true });
+    }
+    print(s, was);
+  } else if (kind === 'done') {
+    state.textContent = `${state.dataset.t}、実行 ${(data.ms / 1000).toFixed(2)}秒` + (data.runs ? `（GPUで${data.runs}回、${(data.gpuTime / 1000).toFixed(2)}秒）` : '') + (data.code ? `、終了コード ${data.code}` : '');
+    for (const n of data.notes) print(n + '\n', 1);
+    if (!zoomed) $('files').textContent = '';
+    data.files.forEach(picture);
+    idle(true);
+    if (waiting) { waiting = false; if (resume) resume(); }
+  } else if (kind === 'saved') {
+    idle(true);
+    if (data.code !== 0) { out.textContent = ''; messages(data.said); state.textContent = '翻訳できませんでした'; return; }
+    download(data.name, data.result);
+    state.textContent = data.name + ' を保存しました';
+  } else { print(data + '\n', 1); state.textContent = '止まりました'; idle(true); }
+}
+let waiting = false, zoomed = false;
+function run(zoom) {
+  if (busy || !worker) return;
+  zoomed = zoom === true;
+  out.textContent = '';
+  if (!zoomed) { $('files').textContent = ''; bad = 0; draw(); }
+  decoder = new TextDecoder();
+  idle(false);
+  if (!zoomed) state.textContent = '翻訳しています…';
+  worker.postMessage({ kind: 'run', files: datas, gpu: $('gpu').checked, code: code.value + '\n', input: $('stdin').value + ($('stdin').value ? '\n' : ''), check: $('check').checked, zone: 'UTC' + (new Date().getTimezoneOffset() / 60) });
+}
+$('run').onclick = () => run();
+$('gpu').onchange = () => run();
+$('stop').onclick = () => { waiting = false; worker.terminate(); state.textContent = '停止しています…'; begin(); };
+
+// ---- files of the reader: they stay in the memory of this page
+const canSave = !(window.claude || location.protocol === 'about:' || window.top !== window);     // no downloads there
+let datas = [], title = 'main.f90', before = null;
+function download(name, bytes) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  a.download = name.split('/').pop();
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+function button(name, act) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = act;
+  return b;
+}
+function entry(name, bytes) {                  // a line with the name and the size
+  const d = document.createElement('div'), n = document.createElement('span'), z = document.createElement('span');
+  d.className = 'file';
+  n.className = 'mono';
+  n.textContent = name;
+  z.textContent = bytes.length.toLocaleString() + ' バイト';
+  d.append(n, z);
+  return d;
+}
+function show() {
+  $('list').textContent = '';
+  for (const f of datas) {
+    const d = entry(...f), b = button('外す', () => { datas = datas.filter(x => x !== f); show(); });
+    b.setAttribute('aria-label', f[0] + ' を外す');
+    d.append(b);
+    $('list').append(d);
+  }
+}
+function add(name, bytes) { datas = datas.filter(f => f[0] !== name).concat([[name, bytes]]); show(); }
+function pick(many) {
+  return new Promise(done => {
+    const i = document.createElement('input');
+    i.type = 'file';
+    i.multiple = many;
+    i.hidden = true;
+    i.onchange = () => { done([...i.files]); i.remove(); };
+    i.oncancel = () => { done([]); i.remove(); };
+    document.body.append(i);
+    i.click();
+  });
+}
+async function bytesOf(f) {
+  try { return new Uint8Array(await f.arrayBuffer()); } catch (e) { state.textContent = f.name + ' を読めませんでした'; throw e; }
+}
+function textOf(b) {                           // UTF-8 or the encoding of older Japanese files
+  let t;
+  try { t = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { t = new TextDecoder('shift_jis').decode(b); }
+  return t.replace(/\r\n?/g, '\n');
+}
+function replaceCode(text, name) {             // what was there can be brought back
+  if (code.value.trim() && !samples.some(s => s.code === code.value) && code.value !== text) before = [code.value, title];
+  $('back').hidden = !before;
+  code.value = text;
+  title = name;
+  bad = 0;
+  changed();
+  draw();
+}
+async function openProgram(f) {
+  replaceCode(textOf(await bytesOf(f)).replace(/\n+$/, '\n'), f.name);
+  $('sample').value = '';
+  code.setSelectionRange(0, 0);
+  document.querySelector('.edit').scrollTop = 0;
+  draw();
+  state.textContent = f.name + ' を開きました';
+}
+async function addFiles(l) {
+  for (const f of l) add(f.name, await bytesOf(f));
+  if (l.length) state.textContent = l.map(f => f.name).join('、') + ' を加えました';
+}
+$('open').onclick = async () => { const [f] = await pick(false); if (f) openProgram(f); };
+$('keep').onclick = () => { download(title, new TextEncoder().encode(code.value.replace(/\n*$/, '\n'))); state.textContent = title + ' を保存しました'; };
+$('add').onclick = async () => addFiles(await pick(true));
+$('back').onclick = () => { const b = before; before = null; replaceCode(...b); before = null; $('back').hidden = true; };
+$('keep').hidden = !canSave;
+addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+addEventListener('drop', async e => {
+  const l = [...e.dataTransfer.files];
+  if (!l.length) return;
+  e.preventDefault();
+  const p = l.find(f => /\.(f90|f95|f03|f08|f18|f23)$/i.test(f.name));
+  if (p) await openProgram(p);
+  await addFiles(l.filter(f => f !== p));
+});
+
+// ---- files: pictures in the formats P2, P3, P5, P6
+const latest = new Map();
+function picture([name, b]) {
+  const f = document.createElement('figure'), c = entry(name, b);
+  let image = false;
+  latest.set(name, b);                         // the same picture may be drawn again
+  if (canSave) c.append(button('保存', () => download(name, latest.get(name))));
+  if (/^P[2356]$/.test(String.fromCharCode(b[0], b[1]))) {
+    let at = 2;
+    const next = () => {
+      for (;;) {
+        while (b[at] <= 32) at++;
+        if (b[at] !== 35) break;
+        while (at < b.length && b[at] !== 10) at++;
+      }
+      let v = 0;
+      while (b[at] >= 48 && b[at] <= 57) v = 10 * v + b[at++] - 48;
+      return v;
+    };
+    const kind = b[1] - 48, w = next(), h = next(), max = next();
+    if (w > 0 && h > 0 && w * h < 4e7 && max > 0) {
+      if (kind > 3) at++;
+      const get = kind > 3 ? () => b[at++] || 0 : next;
+      const old = zoomed && $('files').querySelector('canvas');
+      const v = old || document.createElement('canvas');
+      if (v.width !== w || v.height !== h) { v.width = w; v.height = h; }
+      const x = v.getContext('2d');
+      const d = x.createImageData(w, h), rgb = kind === 3 || kind === 6;
+      for (let i = 0; i < w * h; i++) {
+        const r = get() * 255 / max;
+        d.data.set([r, rgb ? get() * 255 / max : r, rgb ? get() * 255 / max : r, 255], 4 * i);
+      }
+      x.putImageData(d, 0, 0);
+      image = true;
+      v.style.transform = '';
+      if (old) return;
+      f.append(v);
+      if (/^!zoom\s*$/m.test(code.value)) zoomable(v, f);
+    }
+  }
+  f.append(c);
+  if (!image && b.length && !b.subarray(0, 4000).includes(0)) {
+    const t = document.createElement('pre');   // the beginning of a text
+    t.className = 'mono';
+    t.textContent = new TextDecoder().decode(b.subarray(0, 4000)) + (b.length > 4000 ? '\n…' : '');
+    f.append(t);
+  }
+  $('files').append(f);
+}
+
+// ---- a program with the line !zoom reads the centre and the width of its picture: fingers, mouse and buttons change them
+const START = '-0.5 0 3.2';
+function zoomable(v, f) {
+  const box = document.createElement('div'), bar = document.createElement('div');
+  box.className = 'frame';
+  bar.className = 'zoom';
+  f.append(box, bar);
+  box.append(v);
+  let shown = $('stdin').value.trim().split(/\s+/).map(Number), next = shown.slice();
+  const show = () => {                         // the old picture moves until the new one is there
+    const k = shown[2] / next[2], w = v.clientWidth, h = v.clientHeight, dx = (shown[0] - next[0]) / next[2] * w, dy = (next[1] - shown[1]) / next[2] * w;
+    v.style.transform = `translate(${dx + (1 - k) * w / 2}px,${dy + (1 - k) * h / 2}px) scale(${k})`;
+  };
+  const go = () => {
+    show();
+    if (busy) { waiting = true; return; }
+    $('stdin').value = next.map(x => String(x)).join(' ');
+    shown = next.slice();
+    run(true);
+  };
+  const by = (factor, px, py) => {             // the point px, py stays where it is
+    const w = v.clientWidth, h = v.clientHeight, width = Math.min(8, Math.max(2e-11, next[2] * factor)), k = next[2] - width;
+    next = [next[0] + (px / w - 0.5) * k, next[1] - (py - h / 2) / w * k, width];
+  };
+  const at = e => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const down = new Map();
+  let moved = 0;
+  box.onpointerdown = e => { box.setPointerCapture(e.pointerId); down.set(e.pointerId, at(e)); if (down.size === 1) moved = 0; e.preventDefault(); };
+  box.onpointermove = e => {
+    const p = down.get(e.pointerId);
+    if (!p) return;
+    const q = at(e), before = [...down.values()].map(a => a.slice()), w = v.clientWidth;
+    down.set(e.pointerId, q);
+    const now = [...down.values()], mid = l => [0, 1].map(i => l.reduce((s, a) => s + a[i], 0) / l.length), a = mid(before), b = mid(now);
+    moved += Math.hypot(q[0] - p[0], q[1] - p[1]);
+    next = [next[0] - (b[0] - a[0]) / w * next[2], next[1] + (b[1] - a[1]) / w * next[2], next[2]];
+    if (now.length === 2) {
+      const far = l => Math.max(20, Math.hypot(l[0][0] - l[1][0], l[0][1] - l[1][1]));
+      by(far(before) / far(now), b[0], b[1]);
+    }
+    go();
+  };
+  box.onpointerup = box.onpointercancel = e => {
+    const p = down.get(e.pointerId);
+    down.delete(e.pointerId);
+    if (p && moved < 6 && down.size === 0 && e.type === 'pointerup') { by(1 / 2.5, p[0], p[1]); go(); }
+  };
+  box.addEventListener('wheel', e => { e.preventDefault(); const p = at(e); by(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) / 200), p[0], p[1]); go(); }, { passive: false });
+  for (const [name, act] of [['拡大', () => by(0.4, v.clientWidth / 2, v.clientHeight / 2)], ['縮小', () => by(2.5, v.clientWidth / 2, v.clientHeight / 2)],
+    ['最初に戻る', () => { next = START.split(' ').map(Number); }]]) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => { act(); go(); };
+    bar.append(b);
+  }
+  resume = go;
+}
+let resume = null;
+
+// ---- start
+$('sample').innerHTML = '<option value="">見本を選ぶ</option>' + samples.map((s, i) => `<option value="${i}">${esc(s.title)}</option>`).join('');
+$('sample').onchange = () => {
+  const s = samples[$('sample').value];
+  if (!s) return;
+  replaceCode(s.code, 'main.f90');
+  $('stdin').value = s.input || '';
+  for (const [n, t] of s.files || []) add(n, new TextEncoder().encode(t));
+  first();
+  changed();
+  run();
+};
+document.querySelectorAll('#save button').forEach(b => b.onclick = () => {
+  if (busy) return;
+  idle(false);
+  state.textContent = '翻訳しています…';
+  worker.postMessage({ kind: 'save', code: code.value + '\n', option: b.dataset.o, name: 'main' + (b.dataset.n ? '.' + b.dataset.n : '') });
+});
+$('saving').hidden = !canSave;
+$('cannot').hidden = canSave;
+const old = kept('code'), own = old && !samples.some(s => s.code === old);     // an unchanged sample is no work of the reader
+code.value = own ? old : samples[0].code;
+if (!own) $('stdin').value = samples[0].input || '';
+first();
+draw();
+(async () => {
+  try {
+    if ($('compiler')) source = { packed: $('compiler').textContent.trim() };
+    else {
+      const r = await fetch('enfor.wasm');
+      if (!r.ok) throw new Error('enfor.wasm: ' + r.status);
+      source = { bytes: await r.arrayBuffer() };
+    }
+    begin();
+  } catch (e) { state.textContent = 'コンパイラを読み込めませんでした: ' + e.message + '（プレビューでは動かないことがあります。ブラウザで開いてください）'; }
+})();
+}
+</script>
+</body></html>

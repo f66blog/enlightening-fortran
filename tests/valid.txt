@@ -1,0 +1,4858 @@
+!@ a1_output
+module m
+  use, intrinsic :: iso_fortran_env, only: int32, int64, real32, real64, integer_kinds, real_kinds
+  implicit none
+  type :: point
+    real :: x = 0, y = 0
+  end type point
+  interface operator(.twice.)
+    procedure dbl
+  end interface
+contains
+  generic subroutine axpy(a, x, y)
+    real([real32, real64]), intent(in) :: a
+    typeof(a), rank(0:3), intent(in) :: x
+    typeof(a), rank(rank(x)), intent(inout) :: y
+    y = a * x + y
+  end subroutine axpy
+  generic function mag(x) result(y)
+    type(real, complex), intent(in) :: x
+    real(kind(x)) :: y
+    select generic type (x)
+    declared type is (real)
+      y = abs(x)
+    declared type is (complex)
+      y = abs(conjg(x))
+    end select
+  end function mag
+  generic function pick(x) result(y)
+    integer, intent(in), rank(0:2) :: x
+    integer :: y
+    here: select generic rank (x)
+    rank (0) here
+      y = x
+    rank (1) here
+      y = x(1)
+      if (y > 0) exit here
+      y = -1
+    rank default here
+      y = x(1, 1)
+    end select here
+  end function pick
+  generic recursive function factorial(n) result(res)
+    integer(integer_kinds), intent(in) :: n
+    typeof(n) :: res
+    if (n > 1) then
+      res = n * factorial(n - 1)
+    else
+      res = 1
+    end if
+  end function factorial
+  elemental generic function add_one(x) result(y)
+    type(integer, real), intent(in) :: x
+    typeof(x) :: y
+    y = x + 1
+  end function add_one
+  generic function dbl(x) result(y)
+    type(integer, real), intent(in) :: x
+    typeof(x) :: y
+    y = x + x
+  end function dbl
+  generic function counter(x) result(n)
+    type(integer, real(real_kinds), character(len=*), point), rank(0:1), intent(in) :: x
+    integer :: n
+    integer, save :: calls = 0
+    calls = calls + size([shape(x), 0])
+    n = calls
+  end function counter
+  generic function copy(x) result(y)
+    integer, intent(in), rank(0:2) :: x
+    integer, allocatable, rank(1) :: y
+    select generic rank (x)
+    rank (0)
+      y = [x]
+    rank default
+      y = reshape(x, [size(x)])
+    end select
+  end function copy
+  generic subroutine pairs(x, y, n)
+    integer, intent(in), rank(1:2) :: x
+    integer, intent(in), rank(0:rank(x)) :: y
+    integer, intent(out) :: n
+    n = 10 * rank(x) + rank(y)
+  end subroutine pairs
+  generic function name_of(x) result(s)
+    type(character(len=*), integer([int32, int64])), intent(in) :: x
+    character(len=:), allocatable :: s
+    select generic type (x)
+    declared type is (character(len=*))
+      s = 'text ' // twice(x)
+    declared type is (integer(int64))
+      s = 'long'
+    declared type default
+      s = 'short'
+    end select
+  contains
+    function twice(t) result(r)
+      typeof(x), intent(in) :: t
+      character(len=20) :: r
+      select generic type (x)
+      declared type is (character(len=*))
+        r = t // t
+      declared type default
+        r = '?'
+      end select
+    end function twice
+  end function name_of
+  generic function no_dummy(x) result(y)
+    type(integer), intent(in), rank(0) :: x
+    integer :: y
+    y = x**2
+  end function no_dummy
+end module m
+program t
+  use m, fac => factorial
+  implicit none
+  real :: x(3) = [1, 2, 3], y(3) = 1
+  real(real64) :: a(2, 2) = 1, b(2, 2) = 2, s = 1
+  integer :: n
+  integer(int64) :: big = 20
+  call axpy(2.0, x, y)
+  print *, y
+  call axpy(3.0_real64, a, b)
+  print *, b
+  call axpy(1.0_real64, 2.0_real64, s)
+  print *, s
+  print *, mag(-2.0), mag((3.0, 4.0))
+  print *, pick(5), pick([7, 8]), pick([-7]), pick(reshape([9, 8], [2, 1]))
+  print *, fac(5), fac(big)
+  print *, add_one([1, 2, 3]), add_one(1.5)
+  print *, .twice. 4, .twice. 2.5
+  n = counter(1); n = counter(1); print *, n, counter(1.0), counter([1, 2]), counter('a'), counter([point()]), counter(point())
+  print *, copy(3), copy([1, 2]), copy(reshape([1, 2, 3, 4], [2, 2]))
+  call pairs([1], 1, n); print *, n
+  call pairs(reshape([1], [1, 1]), [1], n); print *, n
+  print *, name_of('ab'), name_of(1), name_of(1_int64), no_dummy(5)
+end program t
+!@ a2_rank15
+module m
+  use iso_fortran_env
+  implicit none
+contains
+  generic function r(x) result(y)
+    integer, rank(0:max_rank()), intent(in) :: x
+    integer :: y
+    integer, save :: n = 0
+    n = n + 1
+    y = 100 * rank(x) + n + size([shape(x), 0]) * 10000
+  end function r
+  generic function total(x) result(y)
+    type(integer, real), rank(1:15), intent(in) :: x
+    typeof(x) :: y
+    y = sum(x)
+  end function total
+end module m
+program t
+  use m
+  implicit none
+  integer :: a(2,1,2,1,2,1,2,1,2,1,2,1,2,1,2), i, j
+  integer, allocatable :: b(:,:,:,:,:,:,:,:)
+  a = reshape([(i, i = 1, size(a))], shape(a))
+  print *, r(1), r([1]), r(a), r(a), r(a(:,1,:,1,:,1,:,1,:,1,:,1,:,1,:)), sum(a), size(a)
+  print *, total(a), total(real(a(:,:,:,:,:,:,:,:,2,1,:,1,1,1,1))), maxval(a)
+  allocate (b(2,1,2,1,2,1,2,1))
+  b = a(:,:,:,:,:,:,:,:,2,1,1,1,2,1,2)
+  print *, b
+  print *, a(2,1,1,1,2,1,1,1,2,1,1,1,2,1,1), ((a(i,1,j,1,1,1,1,1,1,1,1,1,1,1,2), i = 1, 2), j = 1, 2)
+  a = a + 1
+  print *, sum(a), all(shape(a) == [(merge(2, 1, mod(i, 2) == 1), i = 1, 15)])
+end program t
+!@ v01
+module m
+  implicit none
+  type :: a
+    integer :: i = 1
+  end type a
+  type, extends(a) :: a2
+    integer :: j = 2
+  end type a2
+  type :: b
+    real :: r = 3
+  end type b
+contains
+  generic function f(x) result(n)
+    class(a, b), intent(in) :: x
+    integer :: n
+    n = 0
+    select generic type (x)
+    declared type is (a)
+      select type (x)
+      type is (a)
+        n = x%i
+      type is (a2)
+        n = 10 + x%j
+      class default
+        n = -1
+      end select
+    declared type is (b)
+      select type (x)
+      class is (b)
+        n = 100 + int(x%r)
+      end select
+    end select
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  class(a), allocatable :: q
+  type(a2) :: z
+  allocate (a2 :: q)
+  if (f(a()) /= 1) error stop 1
+  if (f(q) /= 12) error stop 2
+  if (f(z) /= 12) error stop 3
+  if (f(b()) /= 103) error stop 4
+  print *, 'PASS'
+end program p
+!@ v02
+module m
+  implicit none
+contains
+  generic subroutine mk(x, n)
+    type(integer, real), allocatable, rank(1:2), intent(out) :: x
+    integer, intent(in) :: n
+    select generic rank (x)
+    rank (1)
+      allocate (x(0:n))
+    rank (2)
+      allocate (x(-1:n, 2:3))
+    end select
+    x = n
+  end subroutine mk
+  generic function lb(x) result(l)
+    type(integer, real), allocatable, rank(1:2), intent(in) :: x
+    integer, allocatable, rank(1) :: l
+    l = lbound(x)
+  end function lb
+  generic function lbs(x) result(l)
+    type(integer, real), rank(1:2), intent(in) :: x
+    integer :: l(rank(x))
+    l = lbound(x)
+  end function lbs
+end module m
+program p
+  use m
+  implicit none
+  integer, allocatable :: i(:), j(:,:)
+  real, allocatable :: r(:,:)
+  allocate (i(7))
+  call mk(i, 3)
+  if (size(i) /= 4 .or. lbound(i, dim=1) /= 0) error stop 1
+  call mk(j, 2)
+  if (any(shape(j) /= [4, 2])) error stop 2
+  call mk(r, 2)
+  if (any(lb(r) /= [-1, 2])) error stop 3
+  if (any(lbs(r) /= [1, 1])) error stop 4
+  if (any(lb(i) /= [0])) error stop 5
+  if (any(r /= 2.0)) error stop 6
+  print *, 'PASS'
+end program p
+!@ v03
+module m
+  implicit none
+contains
+  generic subroutine pt(p, t, off)
+    type(integer, real), pointer, rank(1:2), intent(out) :: p
+    typeof(p), target, rank(rank(p)), intent(in) :: t
+    logical, intent(in), optional :: off
+    p => t
+    if (present(off)) then
+      if (off) nullify (p)
+    end if
+  end subroutine pt
+end module m
+program p
+  use m
+  implicit none
+  integer, target :: a(3) = [1, 2, 3]
+  real, target :: b(2, 2) = 1.5
+  integer, pointer :: pa(:)
+  real, pointer :: pb(:, :)
+  call pt(pa, a)
+  if (.not. associated(pa, a)) error stop 1
+  pa(2) = 20
+  if (a(2) /= 20) error stop 2
+  call pt(pb, b, .false.)
+  pb(2, 1) = 7
+  if (b(2, 1) /= 7) error stop 3
+  call pt(off=.true., t=b, p=pb)
+  if (associated(pb)) error stop 4
+  print *, 'PASS'
+end program p
+!@ v04
+module m
+  implicit none
+  integer, save :: seen = 0
+contains
+  generic function d(x, y) result(n)
+    type(integer, real), rank(0:2), intent(in) :: x
+    typeof(x), rank(0:rank(x)), intent(in) :: y
+    integer :: n
+    n = 100 * rank(x) + 10 * rank(y) + kind(y) / 4
+    select generic rank (y)
+    rank (0)
+      n = n + 1000 * int(y)
+    rank (1)
+      n = n + 1000 * int(sum(y))
+    rank (2)
+      n = n + 1000 * int(y(1, 1))
+    end select
+  end function d
+end module m
+program p
+  use m
+  implicit none
+  real :: r2(1, 1) = 4
+  if (d(1, 2) /= 2001) error stop 1
+  if (d([1], 2) /= 2101) error stop 2
+  if (d([1.0], [2.0, 3.0]) /= 5111) error stop 3
+  if (d(r2, r2) /= 4221) error stop 4
+  if (d(r2, r2(1, 1)) /= 4201) error stop 5
+  if (d(r2, r2(:, 1)) /= 4211) error stop 6
+  print *, 'PASS'
+end program p
+!@ v05
+module m
+  implicit none
+  integer, parameter :: k(3) = [8, 4, 8]
+  integer, parameter :: dp = kind(1.0d0)
+contains
+  generic function s(x) result(y)
+    type(real(k), integer(k(2:3)), real(dp), double precision, complex([4, 4*2])), intent(in) :: x
+    integer :: y
+    select generic type (x)
+    declared type is (real)
+      y = 1
+    declared type is (double precision)
+      y = 2
+    declared type is (integer(4))
+      y = 3
+    declared type is (integer(k(1)))
+      y = 4
+    declared type is (complex(kind=8))
+      y = 5
+    declared type default
+      y = 6
+    end select
+  end function s
+end module m
+program p
+  use m
+  implicit none
+  if (s(1.0) /= 1) error stop 1
+  if (s(1d0) /= 2) error stop 2
+  if (s(1) /= 3) error stop 3
+  if (s(1_8) /= 4) error stop 4
+  if (s((1d0, 0d0)) /= 5) error stop 5
+  if (s((1.0, 0.0)) /= 6) error stop 6
+  print *, 'PASS'
+end program p
+!@ v06
+module m
+  implicit none
+contains
+  generic function f(x) result(y)
+    type(character(len=*), character(len=*, kind=[1])), intent(in) :: x
+    typeof(x) :: y
+    typeof(x) :: t
+    integer :: i
+    do i = 1, len(x)
+      t(i:i) = x(len(x)+1-i:len(x)+1-i)
+    end do
+    y = t
+  end function f
+  generic subroutine g(x)
+    type(character(len=:), integer), allocatable, intent(inout) :: x
+    typeof(x), allocatable :: y
+    select generic type (x)
+    declared type is (character(len=*))
+      y = x // '!' // x
+      call move_alloc(y, x)
+    declared type is (integer)
+      y = 2 * x
+      call move_alloc(y, x)
+    end select
+  end subroutine g
+end module m
+program p
+  use m
+  implicit none
+  character(len=:), allocatable :: s
+  integer, allocatable :: i
+  if (f('abc') /= 'cba') error stop 1
+  if (len(f('abcd ')) /= 5) error stop 2
+  s = 'xy'
+  call g(s)
+  if (s /= 'xy!xy' .or. len(s) /= 5) error stop 3
+  i = 4
+  call g(i)
+  if (i /= 8) error stop 4
+  print *, 'PASS'
+end program p
+!@ v07
+module m
+  implicit none
+  type :: a
+    integer :: i = 1
+  end type a
+  type, extends(a) :: a2
+    integer :: j = 2
+  end type a2
+  type :: b
+    real :: r = 3
+  end type b
+contains
+  generic function cl(x) result(y)
+    class(a, b), intent(in) :: x
+    classof(x), allocatable :: y
+    classof(x), allocatable :: t
+    allocate (t, source=x)
+    call move_alloc(t, y)
+  end function cl
+  generic function st(x) result(y)
+    class(a, b), intent(in) :: x
+    typeof(x) :: y
+    select generic type (x)
+    declared type is (a)
+      y%i = x%i + 1
+    declared type is (b)
+      y%r = x%r + 1
+    end select
+  end function st
+end module m
+program p
+  use m
+  implicit none
+  class(a), allocatable :: q
+  type(a) :: w
+  type(b) :: v
+  q = cl(a2(5, 6))
+  select type (q)
+  type is (a2)
+    if (q%i /= 5 .or. q%j /= 6) error stop 1
+  class default
+    error stop 2
+  end select
+  w = st(q)
+  if (w%i /= 6) error stop 3
+  v = st(b(4.0))
+  if (v%r /= 5) error stop 4
+  print *, 'PASS'
+end program p
+!@ v08
+module m
+  implicit none
+contains
+  generic function au(x) result(z)
+    type(integer([4, 8]), real([4, 8]), logical, character(len=*)), rank(1:2), intent(in) :: x
+    typeof(x) :: y(size(x))
+    typeof(x) :: z(size(x))
+    integer :: i
+    y = reshape(x, [size(x)])
+    do i = 1, size(y)
+      z(i) = y(size(y) + 1 - i)
+    end do
+  end function au
+end module m
+program p
+  use m
+  implicit none
+  character(len=2) :: c(3) = ['ab', 'cd', 'ef']
+  if (any(au([1, 2, 3]) /= [3, 2, 1])) error stop 1
+  if (any(au(reshape([1d0, 2d0, 3d0, 4d0], [2, 2])) /= [4d0, 3d0, 2d0, 1d0])) error stop 2
+  if (any(au(c) /= ['ef', 'cd', 'ab'])) error stop 3
+  if (any(au([.true., .false.]) .neqv. [.false., .true.])) error stop 4
+  if (any(au([1_8, 2_8]) /= [2_8, 1_8])) error stop 5
+  if (size(au(c(1:0))) /= 0) error stop 6
+  print *, 'PASS'
+end program p
+!@ v09
+module m
+  implicit none
+contains
+  generic function f(x, y) result(n)
+    type(integer, real), rank(0:2), intent(in) :: x
+    type(logical, character(len=*)), rank(0:1), intent(in) :: y
+    integer :: n
+    n = 0
+    outer: select generic type (x)
+    declared type is (integer) outer
+      inner: select generic rank (x)
+      rank (0) inner
+        n = 1
+        exit outer
+      rank (1:2) inner
+        n = 2
+        if (size(x) > 2) exit inner
+        n = 3
+        if (size(x) == 2) exit outer
+        n = 4
+      end select inner
+      n = n + 10
+    declared type default outer
+      select generic type (y)
+      declared type is (logical)
+        select generic rank (y)
+        rank (0)
+          if (y) n = 5
+        rank default
+          if (all(y)) n = 6
+        end select
+      declared type is (character(len=*))
+        n = 7 + len(y)
+      end select
+    end select outer
+    n = n + 100
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(1, .true.) /= 101) error stop 1
+  if (f([1, 2, 3], .true.) /= 112) error stop 2
+  if (f([1, 2], .true.) /= 103) error stop 3
+  if (f([1], .true.) /= 114) error stop 4
+  if (f(1.0, .true.) /= 105) error stop 5
+  if (f(1.0, [.true.]) /= 106) error stop 6
+  if (f([1.0], 'abc') /= 110) error stop 7
+  print *, 'PASS'
+end program p
+!@ v10
+module m
+  implicit none
+contains
+  generic function f(x) result(n)
+    type(integer, real), rank(0:1), intent(in) :: x
+    integer :: n
+    n = 0
+    select generic type (x)
+    end select
+    select generic rank (x)
+    end select
+    e: select generic rank (x)
+    end select e
+    select generic rank (x)
+    rank (5, 7:9)
+      n = x(1, 2, 3, 4, 5) + undefined_function(x)
+    rank (3:2)
+      n = 99
+    end select
+    select generic type (x)
+    declared type is (logical)
+      n = 98
+      if (x) n = 97
+    end select
+    select generic rank (x)
+    rank default
+    end select
+    n = n + 1
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(1) /= 1) error stop 1
+  if (f([1.0]) /= 1) error stop 2
+  print *, 'PASS'
+end program p
+!@ v11
+module m
+  implicit none
+contains
+  generic function f(x) result(n)
+    type(integer, real), rank(0:2), intent(in) :: x
+    integer :: n, i, j
+    n = 0
+    loop: do i = 1, 5
+      if (i > 1) then
+        block
+          integer :: k
+          k = i
+          select generic rank (x)
+          rank (0)
+            if (k == 3) cycle loop
+            n = n + k
+          rank (1)
+            if (k > size(x)) exit loop
+            n = n + int(x(k))
+          rank (2)
+            associate (z => x(:, 1))
+              do j = 1, size(z)
+                select generic type (x)
+                declared type is (integer)
+                  n = n + ieor(z(j), 1)
+                declared type is (real)
+                  n = n + ceiling(z(j))
+                end select
+              end do
+            end associate
+          end select
+        end block
+      end if
+    end do loop
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(1) /= 11) error stop 1
+  if (f([1, 2, 3]) /= 5) error stop 2
+  if (f(reshape([1, 2, 3, 4], [2, 2])) /= 12) error stop 3
+  if (f(reshape([1.5, 2.5, 3.0, 4.0], [2, 2])) /= 20) error stop 4
+  print *, 'PASS'
+end program p
+!@ v12
+module m
+  implicit none
+contains
+  generic subroutine f(x)
+    type(integer, real([4, 8])), rank(1:2), intent(inout) :: x
+    integer :: i, j
+    do concurrent (i = 1:size(x, dim=1))
+      select generic rank (x)
+      rank (1)
+        select generic type (x)
+        declared type is (integer)
+          x(i) = iand(x(i), 1)
+        declared type default
+          x(i) = x(i) * 2
+        end select
+      rank (2)
+        do concurrent (j = 1:size(x, dim=2))
+          x(i, j) = x(i, j) + i * 10 + j
+        end do
+      end select
+    end do
+  end subroutine f
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(4) = [1, 2, 3, 4], b(2, 2) = 0
+  real(8) :: d(2) = [1.5d0, 2.5d0]
+  call f(a); call f(b); call f(d)
+  if (any(a /= [1, 0, 1, 0])) error stop 1
+  if (any(b /= reshape([11, 21, 12, 22], [2, 2]))) error stop 2
+  if (any(d /= [3d0, 5d0])) error stop 3
+  print *, 'PASS'
+end program p
+!@ v13
+module m
+  implicit none
+contains
+  generic function f(x) result(n)
+    type(integer, real, character(len=*)), rank(0:1), intent(in) :: x
+    integer :: n
+    integer, save :: c = 0
+    n = bump(3)
+    n = n + bump(4) * 100
+  contains
+    integer function bump(k)
+      integer, intent(in) :: k
+      integer, save :: d = 0
+      typeof(x) :: loc(2)
+      select generic rank (x)
+      rank (0)
+        loc = x
+      rank (1)
+        loc = x(1)
+      end select
+      c = c + 1
+      d = d + k
+      bump = c + d
+      if (loc(1) /= loc(2)) bump = -1
+    end function bump
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(1) /= 904) error stop 1
+  if (f(1.0) /= 904) error stop 2
+  if (f('a') /= 904) error stop 3
+  if (f(['a']) /= 904) error stop 4
+  if (f('abc') /= 1800 + 13) error stop 5
+  print *, 'PASS'
+end program p
+!@ v14
+module m
+  implicit none
+contains
+  generic recursive function ev(n) result(r)
+    type(integer([4, 8]), real), intent(in) :: n
+    logical :: r
+    select generic type (n)
+    declared type is (integer)
+      if (n == 0) then
+        r = .true.
+      else
+        r = od(int(n - 1, kind=8))
+      end if
+    declared type is (integer(8))
+      if (n == 0) then
+        r = .true.
+      else
+        r = od(real(n - 1))
+      end if
+    declared type is (real)
+      if (n < 0.5) then
+        r = .true.
+      else
+        r = od(nint(n) - 1)
+      end if
+    end select
+  end function ev
+  generic recursive function od(n) result(r)
+    type(integer([4, 8]), real), intent(in) :: n
+    logical :: r
+    if (n == 0) then
+      r = .false.
+    else
+      r = ev(n - 1)
+    end if
+  end function od
+end module m
+program p
+  use m
+  implicit none
+  if (.not. ev(10)) error stop 1
+  if (ev(7_8)) error stop 2
+  if (.not. od(9.0)) error stop 3
+  if (od(100)) error stop 4
+  print *, 'PASS'
+end program p
+!@ v15
+module m
+  implicit none
+  interface f
+    procedure fe
+  end interface f
+contains
+  elemental function fe(x) result(n)
+    integer, intent(in) :: x
+    integer :: n
+    n = x + 1000
+  end function fe
+  generic function f(x) result(n)
+    integer, rank(1, 3), intent(in) :: x
+    integer :: n
+    n = rank(x)
+  end function f
+  elemental generic function g(x, y) result(n)
+    type(integer, real), intent(in) :: x
+    type(integer, real), intent(in) :: y
+    integer :: n
+    n = int(x * 10 + y)
+  end function g
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(2) = [1, 2], b(1, 2) = 3, c(1, 1, 1) = 0
+  if (f(5) /= 1005) error stop 1
+  if (f(a) /= 1) error stop 2
+  if (any(f(b) /= 1003)) error stop 3
+  if (f(c) /= 3) error stop 4
+  if (any(g(a, 0.5 + a) /= [11, 22])) error stop 5
+  if (any(g(1.5, a) /= [16, 17])) error stop 6
+  if (any(shape(g(b, 1)) /= [1, 2])) error stop 7
+  print *, 'PASS'
+end program p
+!@ v16
+module m
+  implicit none
+  type :: v
+    real :: x(3) = 0
+  end type v
+  type :: s
+    integer :: n = 0
+  end type s
+contains
+  generic function size(a) result(n)
+    type(v, s), intent(in) :: a
+    integer :: n
+    select generic type (a)
+    declared type is (v)
+      n = 3
+    declared type is (s)
+      n = a%n
+    end select
+  end function size
+  elemental generic function abs(a) result(n)
+    type(v, s), intent(in) :: a
+    real :: n
+    select generic type (a)
+    declared type is (v)
+      n = sqrt(sum(a%x**2))
+    declared type is (s)
+      n = abs(real(a%n))
+    end select
+  end function abs
+end module m
+program p
+  use m
+  implicit none
+  if (size(v()) /= 3) error stop 1
+  if (size(s(7)) /= 7) error stop 2
+  if (size([1, 2]) /= 2) error stop 3
+  if (size(reshape([1, 2], [1, 2]), dim=2) /= 2) error stop 4
+  if (abs(v([3.0, 4.0, 0.0])) /= 5) error stop 5
+  if (abs(-3) /= 3) error stop 6
+  if (any(abs([s(-2), s(3)]) /= [2.0, 3.0])) error stop 7
+  if (any(abs([-1.5, 2.0]) /= [1.5, 2.0])) error stop 8
+  print *, 'PASS'
+end program p
+!@ v17
+module m
+  implicit none
+  type :: num
+    character(len=1) :: k = '?'
+    real :: v = 0
+  end type num
+contains
+  generic function num(x) result(r)
+    type(integer, logical, character(len=*)), intent(in) :: x
+    type(num) :: r
+    select generic type (x)
+    declared type is (integer)
+      r%k = 'i'
+      r%v = x
+    declared type is (logical)
+      r%k = 'l'
+      r%v = merge(1, 0, x)
+    declared type is (character(len=*))
+      r%k = 'c'
+      r%v = len(x)
+    end select
+  end function num
+end module m
+program p
+  use m
+  implicit none
+  type(num) :: a
+  a = num(3)
+  if (a%k /= 'i' .or. a%v /= 3) error stop 1
+  a = num(.true.)
+  if (a%k /= 'l' .or. a%v /= 1) error stop 2
+  a = num('hello')
+  if (a%k /= 'c' .or. a%v /= 5) error stop 3
+  a = num('z', 2.5)
+  if (a%k /= 'z' .or. a%v /= 2.5) error stop 4
+  a = num(v=1.5)
+  if (a%k /= '?' .or. a%v /= 1.5) error stop 5
+  print *, 'PASS'
+end program p
+!@ v18
+module m
+  implicit none
+  private
+  type, public :: box
+    integer :: i = 0
+    character(len=3) :: t = ' '
+  end type box
+  public :: assignment(=), operator(+), operator(.of.)
+  interface assignment(=)
+    procedure asg
+  end interface
+  generic :: operator(+) => add
+  interface operator(.of.)
+    procedure add
+  end interface
+contains
+  generic subroutine asg(b, x)
+    type(box), intent(inout) :: b
+    type(integer, real, character(len=*)), intent(in) :: x
+    select generic type (x)
+    declared type is (character(len=*))
+      b%t = x
+    declared type default
+      b%i = int(x)
+      b%t = 'num'
+    end select
+  end subroutine asg
+  generic function add(b, x) result(r)
+    type(box), intent(in) :: b
+    type(integer, real, box), intent(in) :: x
+    type(box) :: r
+    r = b
+    select generic type (x)
+    declared type is (box)
+      r%i = b%i + x%i
+    declared type default
+      r = b%i + x
+    end select
+  end function add
+end module m
+program p
+  use m
+  implicit none
+  type(box) :: b, c
+  b = 5
+  if (b%i /= 5 .or. b%t /= 'num') error stop 1
+  b = 'xyz'
+  if (b%t /= 'xyz' .or. b%i /= 5) error stop 2
+  c = b + 2.0
+  if (c%i /= 7 .or. c%t /= 'num') error stop 3
+  c = b + c + 1
+  if (c%i /= 13) error stop 4
+  c = b .of. b
+  if (c%i /= 10 .or. c%t /= 'xyz') error stop 5
+  print *, 'PASS'
+end program p
+!@ v19
+module m1
+  implicit none
+  private :: hid
+contains
+  generic function f(x) result(n)
+    type(integer, real), intent(in) :: x
+    integer :: n
+    n = hid(x) + 1
+  end function f
+  generic function hid(x) result(n)
+    type(integer, real), intent(in) :: x
+    integer :: n
+    n = 10 * int(x)
+  end function hid
+end module m1
+module m2
+  implicit none
+contains
+  generic function g(x) result(n)
+    type(logical, character(len=*)), intent(in) :: x
+    integer :: n
+    n = 77
+  end function g
+  generic function hid(x) result(n)
+    type(integer, real), intent(in) :: x
+    integer :: n
+    n = -1
+  end function hid
+end module m2
+module m3
+  use m1, only: both => f
+  use m2, only: both => g, hid
+  implicit none
+end module m3
+program p
+  use m3, h => both
+  implicit none
+  integer :: both
+  both = 3
+  if (h(2) /= 21) error stop 1
+  if (h(2.5) /= 21) error stop 2
+  if (h('a') /= 77) error stop 3
+  if (hid(1) /= -1) error stop 4
+  if (both /= 3) error stop 5
+  print *, 'PASS'
+end program p
+!@ v20
+program p
+  implicit none
+  integer :: total = 0
+  real :: r(2) = [1.5, 2.5]
+  call acc(1)
+  call acc(r)
+  call acc([2, 3])
+  if (total /= 9) error stop 1
+  if (twice('ab') /= 'abab') error stop 2
+  if (twice(4) /= '8') error stop 3
+  print *, 'PASS'
+contains
+  generic subroutine acc(x)
+    type(integer, real), rank(0:1), intent(in) :: x
+    select generic rank (x)
+    rank (0)
+      total = total + int(x)
+    rank (1)
+      total = total + sum(int(x))
+    end select
+  end subroutine acc
+  generic function twice(x) result(s)
+    type(integer, character(len=*)), intent(in) :: x
+    character(len=:), allocatable :: s
+    select generic type (x)
+    declared type is (integer)
+      block
+        character(len=12) :: b
+        write (b, '(i0)') 2 * x
+        s = trim(b)
+      end block
+    declared type is (character(len=*))
+      s = x // x
+    end select
+  end function twice
+end program p
+!@ v21
+module m
+  implicit none
+  interface
+    module subroutine go(n)
+      integer, intent(out) :: n
+    end subroutine go
+  end interface
+end module m
+submodule (m) s
+  implicit none
+contains
+  generic function loc(x) result(n)
+    type(integer, real), rank(0:1), intent(in) :: x
+    integer :: n
+    n = rank(x) * 10 + size([x])
+  end function loc
+  module subroutine go(n)
+    integer, intent(out) :: n
+    n = loc(1) * 1000 + loc([1.0, 2.0])
+  end subroutine go
+end submodule s
+program p
+  use m
+  implicit none
+  integer :: n
+  call go(n)
+  if (n /= 1012) error stop 1
+  print *, 'PASS'
+end program p
+!@ v22
+module m
+  implicit none
+contains
+  generic subroutine app(f, x)
+    type(integer, real([4, 8])), rank(0:2), intent(inout) :: x
+    interface
+      function f(a) result(b)
+        import :: x
+        typeof(x), intent(in) :: a
+        typeof(x) :: b
+      end function f
+    end interface
+    integer :: i, j
+    select generic rank (x)
+    rank (0)
+      x = f(x)
+    rank (1)
+      do i = 1, size(x)
+        x(i) = f(x(i))
+      end do
+    rank (2)
+      do j = 1, size(x, dim=2)
+        do i = 1, size(x, dim=1)
+          x(i, j) = f(x(i, j))
+        end do
+      end do
+    end select
+  end subroutine app
+  function dbl(a) result(b)
+    integer, intent(in) :: a
+    integer :: b
+    b = 2 * a
+  end function dbl
+  function half(a) result(b)
+    real(8), intent(in) :: a
+    real(8) :: b
+    b = a / 2
+  end function half
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(3) = [1, 2, 3], s = 4
+  real(8) :: d(2, 2) = 3
+  call app(dbl, a)
+  call app(x=s, f=dbl)
+  call app(half, d)
+  if (any(a /= [2, 4, 6])) error stop 1
+  if (s /= 8) error stop 2
+  if (any(d /= 1.5d0)) error stop 3
+  print *, 'PASS'
+end program p
+!@ v23
+module m
+  implicit none
+  integer, save :: nf = 0
+  type :: t
+    integer :: i = 0
+  contains
+    final :: ft
+  end type t
+  type :: u
+    integer, allocatable :: a(:)
+  end type u
+contains
+  subroutine ft(x)
+    type(t), intent(inout) :: x
+    nf = nf + 1 + 10 * x%i
+    x%i = -1
+  end subroutine ft
+  generic subroutine clr(x)
+    type(t, u), intent(out) :: x
+    select generic type (x)
+    declared type is (u)
+      if (allocated(x%a)) error stop 11
+    declared type is (t)
+      if (x%i /= 0) error stop 12
+    end select
+  end subroutine clr
+  generic subroutine loc(x)
+    type(t, u), intent(in) :: x
+    typeof(x) :: y
+    select generic type (x)
+    declared type is (t)
+      y%i = 3
+    declared type is (u)
+      y%a = x%a
+    end select
+  end subroutine loc
+end module m
+program p
+  use m
+  implicit none
+  type(t) :: a
+  type(u) :: b
+  a%i = 5
+  b%a = [1, 2]
+  call loc(b)
+  if (nf /= 0) error stop 1
+  call loc(a)
+  if (nf /= 31) error stop 2
+  nf = 0
+  call clr(a)
+  if (nf /= 51) error stop 3
+  call clr(b)
+  if (allocated(b%a)) error stop 4
+  print *, 'PASS'
+end program p
+!@ v24
+module m
+  implicit none
+contains
+  generic function generic(rank, type) result(select)
+    type(integer, real), rank(0:1), intent(in) :: rank
+    integer, intent(in) :: type
+    integer :: select
+    integer :: declared, default, typeof
+    declared = type
+    default = 1
+    typeof = 2
+    select generic rank (rank)
+    rank (0)
+      select = int(rank) + declared
+    rank default
+      select = int(rank(1)) + default + typeof
+    end select
+    if (select == 0) select = default
+    default = select
+    select = default
+  end function generic
+end module m
+program p
+  use m, only: generic
+  implicit none
+  integer :: rank(2), select, declared
+  rank(1) = 4
+  rank(2) = 5
+  select = generic(rank(1), 3)
+  if (select /= 7) error stop 1
+  declared = generic(type=9, rank=[6.0])
+  if (declared /= 9) error stop 2
+  print *, 'PASS'
+end program p
+!@ v25
+MODULE M
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INTEGER_KINDS, &
+    REAL_KINDS
+  IMPLICIT NONE
+CONTAINS
+  PURE GENERIC &
+    INTEGER FUNCTION F(X, &
+      Y) RESULT(N)
+    TYPE(INTEGER(KIND=INTEGER_KINDS), & ! first
+         ! a comment line
+
+         REAL(REAL_KINDS)), &
+      INTENT(IN), RANK(0 &
+        :2) :: X
+    TYPEOF(X), INTENT(IN) :: Y; INTEGER :: K
+    NAME: SELECT GENERIC &
+      RANK (X)
+    RANK (0) NAME; N = 0
+    RANK (1: &
+      2) NAME
+      N = 0
+      DO K = 1, SIZE(X, DIM=1); N = N + 1; END DO
+    END SELECT NAME
+    SELECT GENERIC TYPE (X); DECLARED TYPE IS (REAL(KIND=8)); N = N + 100
+    DECLARED TYPE &
+      DEFAULT
+      N = N + 200
+    ENDSELECT
+    IF (X_IS(Y)) N = -N
+  CONTAINS
+    PURE LOGICAL FUNCTION X_IS(Z)
+      TYPEOF(X), INTENT(IN) :: Z
+      X_IS = Z < 0
+    END FUNCTION X_IS
+  END FUNCTION F
+END MODULE M
+program p
+  use m
+  implicit none
+  if (F(1.0D0, -1d0) /= -100) error stop 1
+  if (f([1, 2], 1) /= 202) error stop 2
+  if (f(reshape([1.0, 2.0], [2, 1]), 1.0) /= 202) error stop 3
+  print *, 'PASS'
+end program p
+!@ v26
+module m
+  implicit none
+contains
+  generic function many(a, b, c) result(n)
+    type(integer([4, 8]), real([4, 8]), logical, character(len=*)), rank(0:3), intent(in) :: a
+    type(integer([4, 8]), real([4, 8])), rank(0:2), intent(in) :: b
+    type(integer, real), intent(in) :: c
+    integer :: n
+    n = 100 * rank(a) + 10 * rank(b) + kind(b)
+    select generic type (a)
+    declared type is (character(len=*))
+      n = n + 1000 * len(a)
+    declared type is (logical)
+      n = n + 100000
+    end select
+    n = n + int(c) * 1000000
+  end function many
+end module m
+program p
+  use m
+  implicit none
+  character(len=3) :: c(1, 1) = 'x'
+  logical :: l(1, 1, 1) = .true.
+  if (many(c, 1, 2.0) /= 2003204) error stop 1
+  if (many(l, [1d0], 1) /= 1100318) error stop 2
+  if (many(1, reshape([1_8], [1, 1]), 0) /= 28) error stop 3
+  print *, 'PASS'
+end program p
+!@ v27
+module m
+  implicit none
+contains
+  generic subroutine f(x, n, tag, y)
+    type(integer, real), rank(0:1), intent(in) :: x
+    integer, intent(out) :: n
+    character(len=*), intent(in), optional :: tag
+    typeof(x), rank(rank(x)), intent(in), optional :: y
+    n = 0
+    if (present(tag)) n = n + len(tag)
+    if (present(y)) then
+      select generic rank (x)
+      rank (0)
+        n = n + 10 * int(y)
+      rank (1)
+        n = n + 10 * int(sum(y)) + 1000 * size(y)
+      end select
+    end if
+    call sub(y)
+  contains
+    subroutine sub(z)
+      typeof(x), rank(rank(x)), intent(in), optional :: z
+      if (.not. present(z)) n = -n
+    end subroutine sub
+  end subroutine f
+end module m
+program p
+  use m
+  implicit none
+  integer :: n
+  call f(1, n)
+  if (n /= 0) error stop 1
+  call f(1, n, 'abc')
+  if (n /= -3) error stop 2
+  call f(y=4.0, x=1.0, n=n)
+  if (n /= 40) error stop 3
+  call f([1], n, y=[1, 2], tag='z')
+  if (n /= 2031) error stop 4
+  print *, 'PASS'
+end program p
+!@ v28
+module m
+  implicit none
+  type, abstract :: sh
+  contains
+    procedure(ar), deferred :: area
+  end type sh
+  abstract interface
+    function ar(this) result(a)
+      import :: sh
+      class(sh), intent(in) :: this
+      real :: a
+    end function ar
+  end interface
+  type, extends(sh) :: sq
+    real :: s = 0
+  contains
+    procedure :: area => asq
+  end type sq
+  type :: other
+    real :: w = 0
+  end type other
+contains
+  function asq(this) result(a)
+    class(sq), intent(in) :: this
+    real :: a
+    a = this%s**2
+  end function asq
+  generic function tot(x) result(a)
+    class(sh, other), rank(0:1), intent(in) :: x
+    real :: a
+    integer :: i
+    a = 0
+    select generic type (x)
+    declared type default
+      select generic rank (x)
+      rank (0)
+        a = x%area()
+      rank (1)
+        do i = 1, size(x)
+          a = a + x(i)%area()
+        end do
+      end select
+    declared type is (other)
+      select generic rank (x)
+      rank (0)
+        a = x%w
+      rank (1)
+        a = sum(x%w)
+      end select
+    end select
+  end function tot
+end module m
+program p
+  use m
+  implicit none
+  class(sh), allocatable :: s(:)
+  allocate (s(2), source=[sq(2.0), sq(3.0)])
+  if (tot(sq(3.0)) /= 9) error stop 1
+  if (tot(s) /= 13) error stop 2
+  if (tot(s(2)) /= 9) error stop 3
+  if (tot([other(1.0), other(2.0)]) /= 3) error stop 4
+  print *, 'PASS'
+end program p
+!@ v29
+module m
+  implicit none
+contains
+  generic subroutine sw(a, b)
+    type(integer([4, 8]), real([4, 8]), complex([4, 8]), logical), rank(0:3), intent(inout) :: a
+    typeof(a), rank(rank(a)), intent(inout) :: b
+    typeof(a), allocatable, rank(rank(a)) :: t
+    allocate (t, source=a)
+    a = b
+    b = t
+  end subroutine sw
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(5) = [1, 2, 3, 4, 5]
+  character(len=3) :: s = 'abc', t = 'xyz', u(2) = ['aaa', 'bbb'], v(2) = ['ccc', 'ddd']
+  complex(8) :: z(2, 2) = (1, 2), w(2, 2) = (3, 4)
+  call sw(a(1:2), a(4:5))
+  if (any(a /= [4, 5, 3, 1, 2])) error stop 1
+  call sw(a(1:5:2), a(5:1:-2))
+  call sw(z, w)
+  if (any(z /= (3, 4)) .or. any(w /= (1, 2))) error stop 5
+  print *, 'PASS'
+end program p
+!@ v30
+module m
+  implicit none
+contains
+  generic function add(x) result(p)
+    type(integer, real), target, rank(1:2), intent(in) :: x
+    typeof(x), pointer, rank(rank(x)) :: p
+    allocate (p, source=x)
+    p = p + 1
+  end function add
+  generic function al(x) result(y)
+    type(integer, real), rank(1:3), intent(in) :: x
+    typeof(x), allocatable, rank(rank(x)) :: y
+    y = x
+  end function al
+end module m
+program p
+  use m
+  implicit none
+  integer, pointer :: q(:)
+  integer, allocatable :: k(:, :, :)
+  q => add([1, 2, 3])
+  if (any(q /= [2, 3, 4])) error stop 1
+  deallocate (q)
+  k = al(reshape([1, 2, 3, 4, 5, 6], [1, 2, 3]))
+  if (k(1, 2, 3) /= 6) error stop 3
+  if (sum(al([1.0, 2.0])) /= 3.0) error stop 5
+  print *, 'PASS'
+end program p
+!@ v31
+module m
+  implicit none
+contains
+  generic subroutine c(x, s)
+    real([4, 8]), rank(1:3), intent(inout) :: x
+    typeof(x), intent(out) :: s
+    x = x + 1
+    s = sum(x)
+  end subroutine c
+end module m
+program p
+  use m
+  implicit none
+  real :: a(6) = [1, 2, 3, 4, 5, 6], s
+  real(8) :: b(3, 4) = 1, t
+  call c(a(1:5:2), s)
+  if (s /= 12) error stop 1
+  if (any(a /= [2, 2, 4, 4, 6, 6])) error stop 2
+  call c(b(::2, 2:3), t)
+  if (t /= 8 .or. sum(b) /= 16) error stop 3
+  print *, 'PASS'
+end program p
+!@ v32
+module m
+  implicit none
+contains
+  generic function f(x, y) result(n)
+    type(integer, real), intent(in) :: x(:,:)
+    type(integer, real), intent(in) :: y(:)
+    integer :: n
+    n = 0
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(reshape([1],[1,1]), [2.0]) /= 0) error stop 1
+  print *, 'PASS'
+end program p
+!@ v33
+module m
+  implicit none
+contains
+  generic function f(x, y, n) result(s)
+    integer, intent(in) :: n
+    type(integer, real), intent(in) :: x(n, *)
+    type(integer, real), intent(in) :: y(0:)
+    real :: s
+    s = x(n, 2) + y(0) + 10 * lbound(y, dim=1) + 100 * ubound(y, dim=1)
+  end function f
+  generic function g(x) result(s)
+    type(integer, character(len=*)), intent(in) :: x(:)
+    integer :: s
+    s = size(x)
+    select generic type (x)
+    declared type is (character(len=*))
+      s = s + len(x) * 10
+    end select
+  end function g
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(2, 2) = reshape([1, 2, 3, 4], [2, 2])
+  if (f(a, [0.5, 1.0], 2) /= 104.5) error stop 1
+  if (f(1.0 * a, [3], 1) /= 2.0 + 3) error stop 2
+  if (g([1, 2, 3]) /= 3) error stop 3
+  if (g(['ab', 'cd', 'ef']) /= 23) error stop 4
+  print *, 'PASS'
+end program p
+!@ v34
+module m
+  implicit none
+contains
+  generic function f(x) result(r)
+    type(integer([4, 8]), real([4, 8])), intent(in) :: x
+    real(kind(x)) :: r
+    integer, parameter :: k = kind(x)
+    integer, parameter :: tab(2) = [k, 2 * k]
+    integer(k) :: i
+    typeof(x), parameter :: one = 1
+    type :: loc
+      typeof(x) :: v = 7
+      integer :: a(k) = k
+    end type loc
+    type(loc) :: l
+    i = huge(i)
+    l%v = l%v + x
+    r = l%v + sum(l%a) + tab(2) + one
+    if (storage_size(i) /= 8 * k) r = -1
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(1) /= 8 + 16 + 8 + 1) error stop 1
+  if (f(1_8) /= 8 + 64 + 16 + 1) error stop 2
+  if (f(0.5) /= 7.5 + 16 + 8 + 1) error stop 3
+  if (f(0.5d0) /= 7.5d0 + 64 + 16 + 1) error stop 4
+  print *, 'PASS'
+end program p
+!@ v35
+module m
+  implicit none
+  type :: a
+    integer :: i = 1
+  end type a
+  type, extends(a) :: b
+    integer :: j = 2
+  end type b
+  type, extends(b) :: c
+    integer :: k = 3
+  end type c
+contains
+  generic function f(x) result(n)
+    type(c, a, b), intent(in) :: x
+    integer :: n
+    select generic type (x)
+    declared type is (a)
+      n = x%i
+    declared type is (b)
+      n = 10 * x%j + x%a%i
+    declared type is (c)
+      n = 100 * x%k + f(x%b)
+    end select
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  class(a), allocatable :: q
+  if (f(a()) /= 1) error stop 1
+  if (f(b()) /= 21) error stop 2
+  if (f(c()) /= 321) error stop 3
+  allocate (c :: q)
+  q%i = 9
+  if (f(q) /= 9) error stop 4
+  print *, 'PASS'
+end program p
+!@ v36
+module m
+  implicit none
+  integer, parameter :: hi = 3
+contains
+  generic function f(x) result(n)
+    integer, rank(hi - 2:hi, 0, 5, 5, 4:2), intent(in) :: x
+    integer :: n
+    n = -1
+    select generic rank (x)
+    rank (hi, hi, 5:7)
+      n = 1
+    rank (hi - 3)
+      n = 2
+    rank (hi - 2:2)
+      n = 3
+    end select
+  end function f
+  generic function g(x) result(n)
+    integer, rank(2, 2), intent(in) :: x
+    integer :: n
+    select generic rank (x)
+    rank (2)
+      n = x(2, 1)
+    end select
+  end function g
+  generic function h(x, y) result(n)
+    integer([4]), intent(in) :: x
+    integer(kind=[4, 4]), rank(0:0), intent(in) :: y
+    integer :: n
+    n = 0
+    select generic type (x)
+    declared type is (integer)
+      select generic rank (y)
+      rank (0)
+        n = x + y
+      end select
+    end select
+  end function h
+end module m
+program p
+  use m
+  implicit none
+  integer :: a5(1, 1, 1, 1, 2) = 0
+  if (f(a5) /= 1) error stop 1
+  if (f(1) /= 2) error stop 2
+  if (f(a5(1, 1, 1, 1, :)) /= 3) error stop 3
+  if (f(a5(1, 1, :, :, :)) /= 1) error stop 4
+  if (g(reshape([1, 2, 3, 4], [2, 2])) /= 2) error stop 5
+  if (h(2, 3) /= 5) error stop 6
+  print *, 'PASS'
+end program p
+!@ v37
+module m
+  implicit none
+contains
+  generic function f(x) result(s)
+    type(integer, real), rank(0:7), intent(in) :: x
+    integer :: s
+    s = 0
+    if (rank(x) == 7) s = 1
+    s = s + 10 * size(shape(x))
+    s = s + 1000 * product(shape(x))
+  end function f
+  generic function m15(x) result(s)
+    integer, rank(0:15), intent(in) :: x
+    integer :: s
+    s = rank(x) * 100 + size(shape(x))
+  end function m15
+end module m
+program p
+  use m
+  implicit none
+  integer, allocatable :: a(:, :, :, :, :, :, :)
+  integer :: b(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1) = 0
+  allocate (a(1, 2, 1, 2, 1, 2, 1), source=0)
+  if (f(a) /= 8071) error stop 1
+  if (f(2.0) /= 1000) error stop 2
+  if (m15(b) /= 1515) error stop 3
+  if (m15(1) /= 0) error stop 4
+  print *, 'PASS'
+end program p
+!@ v38
+module m
+  implicit none
+  interface show
+    module procedure show_l
+  end interface show
+  generic :: show => show_c
+contains
+  function show_l(x) result(n)
+    logical, intent(in) :: x
+    integer :: n
+    n = 1
+  end function show_l
+  function show_c(x) result(n)
+    complex, intent(in) :: x
+    integer :: n
+    n = 2
+  end function show_c
+  generic function show(x) result(n)
+    integer, rank(0:1), intent(in) :: x
+    integer :: n
+    n = 3
+  end function show
+  generic function show(x) result(n)
+    type(real, integer), rank(2:3), intent(in) :: x
+    integer :: n
+    n = 4
+  end function show
+end module m
+program p
+  use m, only: show
+  implicit none
+  if (show(.true.) /= 1) error stop 1
+  if (show((1.0, 2.0)) /= 2) error stop 2
+  if (show([1]) /= 3) error stop 3
+  if (show(reshape([1.0], [1, 1])) /= 4) error stop 4
+  if (show(reshape([1], [1, 1, 1])) /= 4) error stop 5
+  print *, 'PASS'
+end program p
+!@ v39
+module m
+  implicit none
+contains
+  generic subroutine f(x)
+    type(integer, real), intent(inout) :: x
+    integer :: ios
+    character(len=20) :: b
+    select generic type (x)
+    declared type is (integer)
+      write (b, '(i5)') x
+    declared type is (real)
+      write (b, '(f8.3)') x
+    end select
+    read (b, *, iostat=ios) x
+    if (ios /= 0) error stop 5
+    x = x + 1
+    if (x > 3) return
+    x = -x
+  end subroutine f
+  generic function g(x) result(r)
+    type(integer, real, logical, character(len=*)), rank(0:1), intent(in) :: x
+    character(len=40) :: r
+    write (r, *) x
+    r = adjustl(r)
+  end function g
+end module m
+program p
+  use m
+  implicit none
+  integer :: i = 1
+  real :: r = 4.5
+  call f(i); call f(r)
+  if (i /= -2) error stop 1
+  if (abs(r - 5.5) > 1e-5) error stop 2
+  if (g('abc') /= 'abc') error stop 3
+  if (g([.true., .false.]) /= 'T F') error stop 4
+  if (g(12) /= '12') error stop 5
+  print *, 'PASS'
+end program p
+!@ v40
+module m
+  implicit none
+contains
+  generic function f(x, y) result(n)
+    type(integer, real), intent(in) :: x
+    integer([4, kind(x) * 2]), intent(in) :: y
+    integer :: n
+    n = kind(x) * 10 + kind(y)
+  end function f
+  generic function g(x, y) result(n)
+    integer([4, 8]), intent(in) :: x
+    integer([4, kind(x)]), intent(in) :: y
+    integer :: n
+    n = kind(x) * 10 + kind(y)
+  end function g
+end module m
+program p
+  use m
+  implicit none
+  if (f(1, 1) /= 44) error stop 1
+  if (f(1.0, 1_8) /= 48) error stop 2
+  if (g(1, 1) /= 44) error stop 3
+  if (g(1_8, 1) /= 84) error stop 4
+  if (g(1_8, 1_8) /= 88) error stop 5
+  print *, 'PASS'
+end program p
+!@ v41
+module m
+  implicit none
+  type :: t
+    integer :: i = 0
+  end type t
+contains
+  generic subroutine tmpl(x, n)
+    type(integer, real, t), rank(0:1), intent(in) :: x
+    integer, intent(out) :: n
+    integer, save :: hist(3) = 0
+    logical, save :: first = .true.
+    character(len=4), save :: nm = 'none'
+    if (first) then
+      first = .false.
+      nm = 'set'
+      hist(1) = 100
+    end if
+    hist(2) = hist(2) + 1
+    n = hist(1) + hist(2) + merge(0, 1000, nm == 'set')
+  end subroutine tmpl
+end module m
+program p
+  use m
+  implicit none
+  integer :: n, i
+  do i = 1, 3
+    call tmpl(1, n)
+    if (n /= 100 + i) error stop 1
+  end do
+  call tmpl(1.0, n)
+  if (n /= 101) error stop 2
+  call tmpl([t(1)], n); call tmpl([t(1)], n)
+  if (n /= 102) error stop 3
+  call tmpl(t(1), n)
+  if (n /= 101) error stop 4
+  print *, 'PASS'
+end program p
+!@ v42
+module m
+  implicit none
+  type :: stack
+    integer :: n = 0
+    integer, allocatable :: d(:)
+  contains
+    procedure :: get
+  end type stack
+  type, extends(stack) :: named
+    character(len=:), allocatable :: name
+  end type named
+contains
+  function get(this, i) result(r)
+    class(stack), intent(in) :: this
+    integer, intent(in) :: i
+    integer :: r
+    r = this%d(i)
+  end function get
+  generic subroutine push(s, x)
+    class(stack), rank(0:1), intent(inout) :: s
+    type(integer, real), rank(0:1), intent(in) :: x
+    integer :: i
+    select generic rank (s)
+    rank (0)
+      if (.not. allocated(s%d)) allocate (s%d(0))
+      select generic rank (x)
+      rank (0)
+        s%d = [s%d, int(x)]
+      rank (1)
+        s%d = [s%d, int(x)]
+      end select
+      s%n = size(s%d)
+      select type (s)
+      type is (named)
+        s%name = s%name // '+'
+      end select
+    rank (1)
+      do i = 1, size(s)
+        call push(s(i), x)
+      end do
+    end select
+  end subroutine push
+end module m
+program p
+  use m
+  implicit none
+  type(named) :: a(2)
+  a(1)%name = 'a'
+  a(2)%name = 'b'
+  call push(a, [1.5, 2.5])
+  call push(a(2), 7)
+  if (a(1)%n /= 2 .or. a(2)%n /= 3) error stop 1
+  if (a(2)%get(3) /= 7) error stop 2
+  if (a(1)%name /= 'a+' .or. a(2)%name /= 'b++') error stop 3
+  print *, 'PASS'
+end program p
+!@ v43
+module m
+  implicit none
+  type :: vec
+    real :: x = 0
+  end type vec
+  interface operator(-)
+    procedure neg, dif
+  end interface
+  interface operator(==)
+    procedure eq
+  end interface
+  interface operator(//)
+    procedure cat
+  end interface
+contains
+  elemental generic function neg(a) result(b)
+    type(vec, character(len=*)), intent(in) :: a
+    typeof(a) :: b
+    integer :: i
+    select generic type (a)
+    declared type is (vec)
+      b%x = -a%x
+    declared type is (character(len=*))
+      do i = 1, len(a)
+        b(i:i) = a(len(a) + 1 - i:len(a) + 1 - i)
+      end do
+    end select
+  end function neg
+  elemental generic function dif(a, b) result(c)
+    type(vec), intent(in) :: a
+    type(vec, integer, real([4, 8])), intent(in) :: b
+    type(vec) :: c
+    select generic type (b)
+    declared type is (vec)
+      c%x = a%x - b%x
+    declared type default
+      c%x = a%x - real(b)
+    end select
+  end function dif
+  generic function eq(a, b) result(l)
+    type(vec), intent(in) :: a
+    type(vec, integer), rank(0:1), intent(in) :: b
+    logical :: l
+    select generic type (b)
+    declared type is (vec)
+      l = all([b%x] == a%x)
+    declared type is (integer)
+      l = all([b] == a%x)
+    end select
+  end function eq
+  generic function cat(a, b) result(c)
+    character(len=*), intent(in) :: a
+    integer([4, 8]), intent(in) :: b
+    character(len=:), allocatable :: c
+    character(len=20) :: t
+    write (t, '(i0)') b
+    c = a // trim(t)
+  end function cat
+end module m
+program p
+  use m
+  implicit none
+  type(vec) :: a, b(2)
+  a = vec(5) - 2 - 1.0d0
+  if (.not. a == 2) error stop 1
+  b = [vec(1), vec(2)] - a
+  if (b(1)%x /= -1 .or. b(2)%x /= 0) error stop 2
+  b = -b
+  if (b(1)%x /= 1) error stop 3
+  if (-'abc' /= 'cba') error stop 4
+  if (a == [2, 3]) error stop 5
+  if (.not. a == [a, a]) error stop 6
+  if ('n' // 12 // 'z' // 5_8 /= 'n12z5') error stop 7
+  if (-3 /= 0 - 3) error stop 8
+  print *, 'PASS'
+end program p
+!@ v44
+module m
+  implicit none
+contains
+  generic function f(x) result(r)
+    type(integer, real), intent(in) :: x
+    typeof(x) :: r
+    procedure(ifc), pointer :: pp
+    abstract interface
+      function ifc(a) result(b)
+        import :: x
+        typeof(x), intent(in) :: a
+        typeof(x) :: b
+      end function ifc
+    end interface
+    pp => inner
+    r = pp(x) + pp(x)
+  contains
+    function inner(a) result(b)
+      typeof(x), intent(in) :: a
+      typeof(x) :: b
+      b = a * x
+    end function inner
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(3) /= 18) error stop 1
+  if (f(1.5) /= 4.5) error stop 2
+  print *, 'PASS'
+end program p
+!@ v45
+module m
+  implicit none
+contains
+  generic recursive function depth(x, n) result(r)
+    type(integer, real), rank(0:3), intent(in) :: x
+    integer, intent(in) :: n
+    integer :: r
+    integer, allocatable, save :: log(:)
+    select generic rank (x)
+    rank (3)
+      if (.not. allocated(log)) allocate (log(0))
+      log = [log, n]
+      r = depth(x(:, :, 1), n + 1) + 100 * size(log)
+    rank (2)
+      r = depth(x(:, 1), n + 1)
+    rank (1)
+      r = depth(x(1), n + 1)
+    rank (0)
+      r = n + int(x) * 10
+    end select
+  end function depth
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(1, 1, 1) = 2
+  real :: b(1, 1, 1) = 3
+  if (depth(a, 0) /= 123) error stop 1
+  if (depth(a, 0) /= 223) error stop 2
+  if (depth(b, 0) /= 133) error stop 3
+  print *, 'PASS'
+end program p
+!@ v46
+module m
+  implicit none
+contains
+  generic function red(f, x, z) result(r)
+    type(integer, real), rank(1:2), intent(in) :: x
+    typeof(x), intent(in) :: z
+    typeof(x) :: r
+    interface
+      pure function f(a, b) result(c)
+        import :: x
+        typeof(x), intent(in) :: a, b
+        typeof(x) :: c
+      end function f
+    end interface
+    typeof(x) :: flat(size(x))
+    integer :: i
+    flat = reshape(x, [size(x)])
+    r = z
+    do i = 1, size(flat)
+      r = f(r, flat(i))
+    end do
+  end function red
+end module m
+program p
+  use m
+  implicit none
+  if (red(add, [1, 2, 3], 0) /= 6) error stop 1
+  if (red(mx, reshape([1.0, 9.0, 2.0, 3.0], [2, 2]), -1.0) /= 9) error stop 2
+  print *, 'PASS'
+contains
+  pure function add(a, b) result(c)
+    integer, intent(in) :: a, b
+    integer :: c
+    c = a + b
+  end function add
+  pure function mx(a, b) result(c)
+    real, intent(in) :: a, b
+    real :: c
+    c = max(a, b)
+  end function mx
+end program p
+!@ v47
+module m
+  implicit none
+contains
+  generic subroutine f(x, n)
+    type(integer, real), allocatable, rank(0:2), intent(inout) :: x
+    integer, intent(out) :: n
+    typeof(x), allocatable, rank(rank(x)) :: t
+    n = -1
+    if (.not. allocated(x)) return
+    call move_alloc(x, t)
+    select generic rank (x)
+    rank (0)
+      allocate (x)
+      x = t + 1
+      n = 0
+    rank default
+      allocate (x, mold=t)
+      x = t + 1
+      n = size(x)
+      if (any(lbound(x) /= lbound(t))) n = -5
+    end select
+  end subroutine f
+end module m
+program p
+  use m
+  implicit none
+  integer, allocatable :: s, v(:), w(:, :)
+  integer :: n
+  call f(v, n)
+  if (n /= -1) error stop 1
+  allocate (v(3:5), source=2)
+  call f(v, n)
+  if (n /= 3 .or. any(v /= 3) .or. lbound(v, dim=1) /= 3) error stop 2
+  s = 4
+  call f(s, n)
+  if (n /= 0 .or. s /= 5) error stop 3
+  allocate (w(2, 0:1), source=0)
+  call f(w, n)
+  if (n /= 4 .or. sum(w) /= 4 .or. ubound(w, dim=2) /= 1) error stop 4
+  print *, 'PASS'
+end program p
+!@ v48
+module base
+  implicit none
+  interface norm
+    procedure norm_l
+  end interface norm
+  private :: norm_l
+contains
+  function norm_l(x) result(n)
+    logical, intent(in) :: x
+    integer :: n
+    n = 1
+  end function norm_l
+end module base
+module ext
+  use base, only: norm
+  implicit none
+  private
+  public :: norm
+contains
+  generic function norm(x) result(n)
+    type(integer, real), rank(0:1), intent(in) :: x
+    integer :: n
+    n = 2 + rank(x)
+    if (.not. norm(.true.) == 1) n = -1
+  end function norm
+end module ext
+program p
+  use ext, only: len2 => norm
+  implicit none
+  if (len2(.false.) /= 1) error stop 1
+  if (len2(1.0) /= 2) error stop 2
+  if (len2([1]) /= 3) error stop 3
+  if (norm(1.0) /= 9) error stop 4
+  print *, 'PASS'
+contains
+  generic function norm(x) result(n)
+    type(integer, real), intent(in) :: x
+    integer :: n
+    n = 9
+  end function norm
+end program p
+!@ v49
+module m
+  implicit none
+contains
+  generic function f(x) result(n)
+    type(integer, real), intent(in) :: x
+    integer :: n
+    n = 1
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(1.0) /= 1) error stop 1
+  if (f(.true.) /= 2) error stop 2
+  if (sub() /= 12) error stop 3
+  print *, 'PASS'
+contains
+  generic function f(x) result(n)
+    type(logical, character(len=*)), rank(0:1), intent(in) :: x
+    integer :: n
+    n = 2
+  end function f
+  integer function sub()
+    sub = f(1) * 10 + f(['a'])
+  end function sub
+end program p
+!@ v50
+module m
+  implicit none
+contains
+  generic subroutine fill(x, v)
+    type(integer([4, 8]), real([4, 8]), logical, character(len=*)), rank(0:3), intent(out) :: x
+    typeof(x), intent(in) :: v
+    x = v
+  end subroutine fill
+  generic function cnt(x, v) result(n)
+    type(integer([4, 8]), real([4, 8]), logical, character(len=*)), rank(0:3), intent(in) :: x
+    typeof(x), intent(in) :: v
+    integer :: n
+    select generic type (x)
+    declared type is (logical)
+      select generic rank (x)
+      rank (0)
+        n = merge(1, 0, x .eqv. v)
+      rank default
+        n = count(x .eqv. v)
+      end select
+    declared type default
+      select generic rank (x)
+      rank (0)
+        n = merge(1, 0, x == v)
+      rank default
+        n = count(x == v)
+      end select
+    end select
+  end function cnt
+end module m
+program p
+  use m
+  implicit none
+  character(len=4) :: c(2, 2) = '    '
+  real(8) :: d(2, 2, 2)
+  logical :: l
+  integer(8) :: k(10)
+  call fill(c(:, 2), 'ab  ')
+  if (c(1, 2) /= 'ab' .or. c(1, 1) /= ' ') error stop 1
+  if (cnt(c, 'ab  ') /= 2) error stop 2
+  call fill(d, 3.5d0)
+  if (cnt(d, 3.5d0) /= 8) error stop 3
+  call fill(l, .true.)
+  if (cnt(l, .true.) /= 1) error stop 4
+  call fill(k, 0_8); call fill(k(::3), 5_8)
+  if (cnt(k, 5_8) /= 4 .or. k(10) /= 5) error stop 5
+  print *, 'PASS'
+end program p
+!@ v51
+module m
+  implicit none
+contains
+  generic function f(x) result(r)
+    type(integer, real), intent(in) :: x(:, 0:)
+    typeof(x) :: r(size(x, dim=2), size(x, dim=1))
+    r = transpose(x)
+    if (lbound(x, dim=2) /= 0) r = 0
+  end function f
+  generic function g(n, x) result(r)
+    integer, intent(in) :: n
+    type(integer, real), intent(in) :: x
+    typeof(x) :: r(n, rank(x) + 1)
+    r = x
+  end function g
+  generic function rep(s, n) result(r)
+    type(character(len=*), logical), intent(in) :: s
+    integer, intent(in) :: n
+    character(len=n * 2) :: r
+    select generic type (s)
+    declared type is (logical)
+      r = repeat(merge('T', 'F', s), n * 2)
+    declared type is (character(len=*))
+      r = repeat(s, 2)
+    end select
+  end function rep
+end module m
+program p
+  use m
+  implicit none
+  if (any(f(reshape([1, 2, 3, 4, 5, 6], [2, 3])) /= reshape([1, 3, 5, 2, 4, 6], [3, 2]))) error stop 1
+  if (sum(g(4, 2.5)) /= 10) error stop 3
+  if (rep('abc', 3) /= 'abcabc' .or. rep(.true., 2) /= 'TTTT') error stop 4
+  if (len(rep('a', 5)) /= 10) error stop 5
+  print *, 'PASS'
+end program p
+!@ v52
+module m
+  implicit none
+  type :: t
+    integer :: v = 0
+  end type t
+contains
+  generic subroutine s(x)
+    class(t), allocatable, rank(0:1), intent(out) :: x
+    select generic rank (x)
+    rank (0)
+      allocate (t :: x)
+      x%v = 1
+    rank (1)
+      allocate (t :: x(0:2))
+      x%v = 2
+      x(0)%v = 9
+    end select
+  end subroutine s
+  generic function u(x) result(n)
+    class(*), rank(0:1), intent(in) :: x
+    integer :: n
+    n = 0
+    select generic rank (x)
+    rank (0)
+      select type (x)
+      type is (integer)
+        n = x
+      type is (character(len=*))
+        n = len(x)
+      class is (t)
+        n = x%v
+      end select
+    rank (1)
+      select type (x)
+      type is (real)
+        n = int(sum(x))
+      class default
+        n = -size(x)
+      end select
+    end select
+  end function u
+end module m
+program p
+  use m
+  implicit none
+  class(t), allocatable :: a, b(:)
+  call s(a); call s(b)
+  if (a%v /= 1) error stop 1
+  if (lbound(b, dim=1) /= 0 .or. size(b) /= 3 .or. b(0)%v /= 9) error stop 2
+  if (u(a) /= 1 .or. u(5) /= 5 .or. u('abcd') /= 4) error stop 3
+  if (u([1.0, 2.0]) /= 3 .or. u([1, 2]) /= -2) error stop 4
+  if (u(b) /= -3) error stop 5
+  print *, 'PASS'
+end program p
+!@ v53
+module m
+  implicit none
+contains
+  generic function f(x) result(n)
+    type(integer, real, logical), rank(0:2), intent(in) :: x
+    integer :: n
+    if (rank(x) > 0) then
+      n = size([x])
+      select generic rank (x)
+      rank (1)
+        if (n > 2) then
+          n = -n
+          return
+        end if
+      rank (2)
+        select case (n)
+        case (:3)
+          select generic type (x)
+          declared type is (logical)
+            n = count(x)
+          declared type default
+            n = int(maxval(x))
+          end select
+        case default
+          n = 1000
+        end select
+      end select
+    else
+      n = 0
+    end if
+    n = n + 1
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(1) /= 1) error stop 1
+  if (f([1, 2, 3]) /= -3) error stop 2
+  if (f([1.0]) /= 2) error stop 3
+  if (f(reshape([4.0, 7.0], [1, 2])) /= 8) error stop 4
+  if (f(reshape([.true., .false.], [1, 2])) /= 2) error stop 5
+  if (f(reshape([1, 2, 3, 4], [2, 2])) /= 1001) error stop 6
+  print *, 'PASS'
+end program p
+!@ v54
+module m
+  implicit none
+contains
+  generic function sortd(x) result(y)
+    type(integer([4, 8]), real([4, 8]), character(len=*)), intent(in) :: x(:)
+    typeof(x) :: y(size(x))
+    typeof(x) :: piv
+    integer :: i, j
+    y = x
+    do i = 2, size(y)
+      piv = y(i)
+      do j = i - 1, 1, -1
+        if (y(j) <= piv) exit
+        y(j + 1) = y(j)
+      end do
+      y(j + 1) = piv
+    end do
+  end function sortd
+  generic recursive function qs(x) result(y)
+    type(integer, real), intent(in) :: x(:)
+    typeof(x) :: y(size(x))
+    y = x
+    if (size(x) <= 1) return
+    y = [qs(pack(x, x < x(1))), pack(x, x == x(1)), qs(pack(x, x > x(1)))]
+  end function qs
+end module m
+program p
+  use m
+  implicit none
+  if (any(sortd([3, 1, 2]) /= [1, 2, 3])) error stop 1
+  if (any(sortd(['pear', 'fig ', 'plum']) /= ['fig ', 'pear', 'plum'])) error stop 2
+  if (any(sortd([2d0, 1d0]) /= [1d0, 2d0])) error stop 3
+  if (any(qs([5, 3, 9, 1, 3]) /= [1, 3, 3, 5, 9])) error stop 4
+  if (any(qs([5.0, 3.0, 9.0]) /= [3.0, 5.0, 9.0])) error stop 5
+  print *, 'PASS'
+end program p
+!@ v55
+module m
+  implicit none
+  integer :: cnt = 0
+contains
+  generic subroutine nullary()
+    cnt = cnt + 1
+  end subroutine nullary
+  generic subroutine one(x)
+    integer, intent(in), optional :: x
+    cnt = cnt + 10
+    if (present(x)) cnt = cnt + x
+  end subroutine one
+  generic real function sq(x)
+    real, intent(in) :: x
+    sq = x**2
+  end function sq
+  generic function ar(x)
+    type(integer, real), intent(in) :: x(:)
+    typeof(x) :: ar(size(x))
+    ar = 2 * x
+  end function ar
+end module m
+program p
+  use m
+  implicit none
+  call nullary
+  call nullary()
+  call one
+  call one(5)
+  if (cnt /= 27) error stop 1
+  if (sq(3.0) /= 9) error stop 2
+  if (any(ar([1, 2]) /= [2, 4])) error stop 3
+  print *, 'PASS'
+end program p
+!@ v56
+module m
+  implicit none
+  type :: node
+    integer :: v = 0
+    type(node), pointer :: next => null()
+  end type node
+  type :: leaf
+    real :: v = 0
+  end type leaf
+contains
+  generic subroutine walk(x, n)
+    type(node, leaf), pointer, intent(in) :: x
+    integer, intent(out) :: n
+    typeof(x), pointer :: c
+    n = 0
+    c => x
+    do while (associated(c))
+      n = n + int(c%v)
+      select generic type (x)
+      declared type is (node)
+        c => c%next
+      declared type is (leaf)
+        c => null()
+      end select
+    end do
+  end subroutine walk
+  generic function newp(x) result(q)
+    type(node, leaf), intent(in) :: x
+    typeof(x), pointer :: q
+    allocate (q)
+    q = x
+  end function newp
+end module m
+program p
+  use m
+  implicit none
+  type(node), pointer :: a
+  type(leaf), pointer :: l
+  integer :: n
+  a => newp(node(1))
+  a%next => newp(node(2, null()))
+  l => newp(leaf(5.0))
+  call walk(a, n)
+  if (n /= 3) error stop 1
+  call walk(l, n)
+  if (n /= 5) error stop 2
+  l => null()
+  call walk(l, n)
+  if (n /= 0) error stop 3
+  print *, 'PASS'
+end program p
+!@ v57
+module m
+  implicit none
+contains
+  pure generic function f(x) result(y)
+    type(integer, real, complex([4, 8])), rank(0:1), intent(in) :: x
+    typeof(x) :: y
+    select generic rank (x)
+    rank (0)
+      y = x
+    rank (1)
+      y = sum(x)
+    end select
+  end function f
+  elemental generic subroutine inc(x, by)
+    type(integer([4, 8]), real([4, 8])), intent(inout) :: x
+    typeof(x), intent(in), optional :: by
+    if (present(by)) then
+      x = x + by
+    else
+      x = x + 1
+    end if
+  end subroutine inc
+end module m
+program p
+  use m
+  implicit none
+  integer :: i, a(3) = [1, 2, 3], b(2, 2) = 0
+  real(8) :: d(2) = 0
+  do concurrent (i = 1:3)
+    a(i) = f([a(i), 1]) + f(1)
+  end do
+  if (any(a /= [3, 4, 5])) error stop 1
+  call inc(a)
+  if (any(a /= [4, 5, 6])) error stop 2
+  call inc(b, 5)
+  call inc(b(1, :), [1, 2])
+  if (any(b /= reshape([6, 5, 7, 5], [2, 2]))) error stop 3
+  call inc(d, by=0.5d0)
+  if (any(d /= 0.5d0)) error stop 4
+  if (f([(1d0, 2d0), (3d0, 4d0)]) /= (4d0, 6d0)) error stop 5
+  print *, 'PASS'
+end program p
+!@ v58
+module lib
+  implicit none
+  private
+  public :: api
+  integer, parameter :: secret = 42
+  integer, save :: state = 0
+  type :: hidden
+    integer :: z = secret
+  end type hidden
+contains
+  generic function api(x) result(n)
+    type(integer, real), rank(0:1), intent(in) :: x
+    integer :: n
+    type(hidden) :: h
+    state = state + 1
+    n = helper(h, x) + state
+  end function api
+  generic function helper(h, x) result(n)
+    type(hidden), intent(in) :: h
+    type(integer, real), rank(0:1), intent(in) :: x
+    integer :: n
+    n = h%z * 100 + inner()
+  contains
+    integer function inner()
+      inner = secret + rank(x)
+    end function inner
+  end function helper
+end module lib
+program p
+  use lib
+  implicit none
+  integer, parameter :: secret = 1
+  integer :: state = 5, helper = 6
+  type :: hidden
+    real :: q = 0
+  end type hidden
+  type(hidden) :: h
+  if (api(1) /= 4243) error stop 1
+  if (api([1.0]) /= 4245) error stop 2
+  if (state + helper + secret /= 12 .or. h%q /= 0) error stop 3
+  print *, 'PASS'
+end program p
+!@ v59
+module m
+  implicit none
+contains
+  generic function f(x) result(n)
+    type(integer, real), rank(0:1), intent(in) :: x
+    integer :: n
+    n = 1
+    associate (y => x, k => kind(x))
+      block
+        typeof(x) :: z
+        typeof(y), allocatable, rank(rank(y)) :: w
+        z = 2
+        allocate (w, source=y)
+        w = w * z
+        n = int(sum([w])) + k
+      end block
+    end associate
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(3) /= 10) error stop 1
+  if (f([1.5, 2.0]) /= 11) error stop 2
+  print *, 'PASS'
+end program p
+!@ v60
+module m
+  implicit none
+contains
+  generic function hash(x) result(h)
+    type(integer([4, 8]), real([4, 8]), character(len=*), logical), rank(0:2), intent(in) :: x
+    integer(8) :: h
+    integer :: i
+    h = 17
+    select generic type (x)
+    declared type is (character(len=*))
+      select generic rank (x)
+      rank (0)
+        do i = 1, len(x)
+          h = h * 31 + ichar(x(i:i))
+        end do
+      rank (1:2)
+        h = size(x) * len(x)
+      end select
+    declared type is (real(8))
+      select generic rank (x)
+      rank (0)
+        h = transfer(x, h)
+      rank default
+        h = transfer(sum(x), h)
+      end select
+    declared type is (logical)
+      h = count([x])
+    declared type default
+      h = int(sum([x]), kind=8)
+    end select
+  end function hash
+end module m
+program p
+  use m
+  implicit none
+  if (hash('a') /= 17 * 31 + 97) error stop 1
+  if (hash(['ab', 'cd']) /= 4) error stop 2
+  if (hash(1d0) /= 4607182418800017408_8) error stop 3
+  if (hash([.true., .true.]) /= 2) error stop 4
+  if (hash(reshape([1, 2, 3, 4], [2, 2])) /= 10) error stop 5
+  print *, 'PASS'
+end program p
+!@ v61
+module m
+  implicit none
+  type :: t1
+    integer :: i = 0
+  end type t1
+  type :: t2
+    integer :: i = 0
+  end type t2
+contains
+  generic subroutine s(a, b, n)
+    type(t1, t2), intent(in) :: a
+    class(t1, t2), intent(in) :: b
+    integer, intent(out) :: n
+    select generic type (a)
+    declared type is (t1)
+      n = 1
+    declared type is (t2)
+      n = 2
+    end select
+    select generic type (b)
+    declared type is (t1)
+      n = n + 10
+      if (same_type_as(a, b)) n = n + 100
+    declared type is (t2)
+      n = n + 20
+      if (same_type_as(a, b)) n = n + 100
+    end select
+  end subroutine s
+end module m
+program p
+  use m
+  implicit none
+  integer :: n
+  call s(t1(), t1(), n)
+  if (n /= 111) error stop 1
+  call s(t1(), t2(), n)
+  if (n /= 21) error stop 2
+  call s(t2(), t2(), n)
+  if (n /= 122) error stop 3
+  print *, 'PASS'
+end program p
+!@ v62
+module m
+  implicit none
+contains
+  generic subroutine s(x)
+    character(len=6), rank(0:1), intent(inout) :: x
+    select generic rank (x)
+    rank (0)
+      x(2:3) = 'ZZ'
+    rank (1)
+      x(:)(1:1) = x(:)(6:6)
+      x(2)(2:) = 'q'
+    end select
+  end subroutine s
+  generic function l(x) result(n)
+    type(character(len=*)), rank(0:1), intent(in) :: x
+    integer :: n
+    n = len(x) + 100 * rank(x)
+  end function l
+end module m
+program p
+  use m
+  implicit none
+  character(len=6) :: a = 'abcdef', b(2) = ['123456', '789012']
+  call s(a); call s(b)
+  if (a /= 'aZZdef') error stop 1
+  if (b(1) /= '623456' .or. b(2) /= '2q') error stop 2
+  if (l(b) /= 106 .or. l('ab') /= 2) error stop 3
+  print *, 'PASS'
+end program p
+!@ v63
+module m
+  implicit none
+  integer, parameter :: wp = 8
+contains
+  generic function solve(a, b) result(x)
+    real([4, wp]), intent(in) :: a(:, :)
+    typeof(a), rank(1:2), intent(in) :: b
+    typeof(a), allocatable, rank(rank(b)) :: x
+    typeof(a) :: w(size(a, dim=1), size(a, dim=2))
+    typeof(a) :: f
+    integer :: i, j, n
+    w = a; x = b; n = size(a, dim=1)
+    do j = 1, n
+      do i = 1, n
+        if (i == j) cycle
+        f = w(i, j) / w(j, j)
+        w(i, :) = w(i, :) - f * w(j, :)
+        select generic rank (b)
+        rank (1)
+          x(i) = x(i) - f * x(j)
+        rank (2)
+          x(i, :) = x(i, :) - f * x(j, :)
+        end select
+      end do
+    end do
+    do i = 1, n
+      select generic rank (b)
+      rank (1)
+        x(i) = x(i) / w(i, i)
+      rank (2)
+        x(i, :) = x(i, :) / w(i, i)
+      end select
+    end do
+  end function solve
+end module m
+program p
+  use m
+  implicit none
+  real(wp) :: a(2, 2) = reshape([2d0, 0d0, 1d0, 4d0], [2, 2])
+  if (maxval(abs(matmul(a, solve(a, [3d0, 8d0])) - [3d0, 8d0])) > 1d-12) error stop 1
+  if (maxval(abs(solve(a, a) - reshape([1d0, 0d0, 0d0, 1d0], [2, 2]))) > 1d-12) error stop 2
+  if (abs(sum(solve(real(a), [4.0, 4.0])) - 2.5) > 1e-5) error stop 3
+  print *, 'PASS'
+end program p
+!@ v64
+module m
+  implicit none
+contains
+  generic subroutine f(x, n)
+    type(integer, real), rank(0:2), intent(in) :: x
+    integer, intent(out) :: n
+    integer :: rank(3), type(2), declared, select, default
+    rank = 0
+    select generic rank (x)
+      ! comment before the first guard
+
+    rank (0)
+      rank(1) = 4
+      rank (2) = 5
+      declared = 1
+    rank (1, 2)
+      rank(1:2) = 7
+      declared = 2
+      select case (declared)
+      case (2)
+        rank(3) = 1
+      case default
+        rank(3) = 100
+      end select
+    end select
+    select generic type (x)
+    declared type is (integer)
+      type = 1
+      type(2) = 2
+    declared type default
+      declared = 10
+      type (1) = 3; type (2) = 3
+    end select
+    select = 1; default = 0
+    n = sum(rank) + 100 * sum(type) + 1000 * declared + select + default
+  end subroutine f
+end module m
+program p
+  use m
+  implicit none
+  integer :: n
+  call f(1, n)
+  if (n /= 1310) error stop 1
+  call f([1.0], n)
+  if (n /= 10616) error stop 2
+  print *, 'PASS'
+end program p
+!@ v65
+module m
+  implicit none
+  type :: cell
+    integer :: i = 0
+    character(len=:), allocatable :: s
+    real, allocatable :: r(:)
+  end type cell
+contains
+  generic function dup(x, n) result(y)
+    type(cell, integer), intent(in) :: x
+    integer, intent(in) :: n
+    typeof(x), allocatable :: y(:)
+    integer :: i
+    allocate (y(n))
+    do i = 1, n
+      y(i) = x
+      select generic type (x)
+      declared type is (cell)
+        y(i)%i = i
+        y(i)%s = y(i)%s // achar(48 + i)
+      end select
+    end do
+  end function dup
+  generic function first(x) result(y)
+    type(cell, integer), rank(1:2), intent(in) :: x
+    typeof(x) :: y
+    select generic rank (x)
+    rank (1)
+      y = x(1)
+    rank (2)
+      y = x(1, 1)
+    end select
+  end function first
+end module m
+program p
+  use m
+  implicit none
+  type(cell) :: c, d(3), e
+  c%s = 'k'; c%r = [1.0, 2.0]
+  d = dup(c, 3)
+  if (d(3)%s /= 'k3' .or. d(2)%i /= 2 .or. size(d(1)%r) /= 2) error stop 1
+  e = first(d)
+  if (e%s /= 'k1') error stop 2
+  e = first(reshape(d(3:2:-1), [1, 2]))
+  if (e%s /= 'k3') error stop 3
+  if (sum(dup(4, 3)) /= 12) error stop 4
+  if (first([7, 8]) /= 7) error stop 5
+  print *, 'PASS'
+end program p
+!@ v66
+module m
+  implicit none
+  integer, save :: cnt = 0
+contains
+  generic function f(x) result(r)
+    type(integer, real), intent(in) :: x
+    integer :: r
+    r = g(x) + 1
+  contains
+    recursive function g(y) result(q)
+      typeof(x), intent(in) :: y
+      integer :: q
+      if (y > 0) then
+        q = 1 + g(y - 1)
+      else
+        q = 0
+        call apply(leaf)
+      end if
+    end function g
+    subroutine apply(p)
+      interface
+        subroutine p(k)
+          integer, intent(in) :: k
+        end subroutine p
+      end interface
+      call p(5)
+    end subroutine apply
+    subroutine leaf(k)
+      integer, intent(in) :: k
+      cnt = cnt + k + int(x)
+    end subroutine leaf
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(3) /= 4) error stop 1
+  if (cnt /= 8) error stop 2
+  if (f(2.5) /= 4) error stop 3
+  if (cnt /= 15) error stop 4
+  print *, 'PASS'
+end program p
+!@ v67
+module m
+  implicit none
+contains
+  pure integer generic function later(x) result(k)
+    type(integer, real), intent(in) :: x
+    k = 2 * int(x)
+    select generic type (x)
+    declared type is (real)
+      k = k + later(int(x))
+    end select
+  end function later
+  function user(n) result(r)
+    integer, intent(in) :: n
+    real :: a(later(n)), b(later(real(n)))
+    real :: r
+    a = 1; b = 1
+    r = sum(a) + 10 * sum(b)
+  end function user
+end module m
+program p
+  use m
+  implicit none
+  if (user(3) /= 6 + 120) error stop 1
+  print *, 'PASS'
+end program p
+!@ v68
+module m
+  implicit none
+  type :: a
+    integer :: i = 1
+  contains
+    procedure :: who => wa
+  end type a
+  type, extends(a) :: a2
+  contains
+    procedure :: who => wa2
+  end type a2
+  type :: b
+    integer :: i = 5
+  contains
+    procedure, nopass :: who => wb
+    procedure, private :: pi, pr
+    generic :: put => pi, pr
+  end type b
+contains
+  function wa(this) result(n)
+    class(a), intent(in) :: this
+    integer :: n
+    n = this%i
+  end function wa
+  function wa2(this) result(n)
+    class(a2), intent(in) :: this
+    integer :: n
+    n = 100 + this%i
+  end function wa2
+  function wb() result(n)
+    integer :: n
+    n = -1
+  end function wb
+  subroutine pi(this, x)
+    class(b), intent(inout) :: this
+    integer, intent(in) :: x
+    this%i = x
+  end subroutine pi
+  subroutine pr(this, x)
+    class(b), intent(inout) :: this
+    real, intent(in) :: x
+    this%i = nint(10 * x)
+  end subroutine pr
+  generic function ask(x) result(n)
+    class(a, b), intent(in) :: x
+    integer :: n
+    n = x%who()
+  end function ask
+  generic subroutine put(x, v)
+    type(b), intent(inout) :: x
+    type(integer, real), intent(in) :: v
+    call x%put(v)
+  end subroutine put
+end module m
+program p
+  use m
+  implicit none
+  type(b) :: y
+  if (ask(a()) /= 1 .or. ask(a2()) /= 101 .or. ask(b()) /= -1) error stop 1
+  call put(y, 3)
+  if (y%i /= 3) error stop 2
+  call put(y, 2.5)
+  if (y%i /= 25) error stop 3
+  print *, 'PASS'
+end program p
+!@ v69
+module m
+  implicit none
+contains
+  generic subroutine s(a, b, c, d, n)
+    type(integer([4, 8]), real([4, 8])), rank(0:2), intent(in) :: a
+    type(integer([4, 8]), real([4, 8])), rank(0:1), intent(in) :: b
+    type(integer([4, 8]), logical), rank(0:1), intent(in) :: c
+    type(character(len=*), integer), intent(in) :: d
+    integer, intent(out) :: n
+    n = kind(a) + 10 * rank(a) + 100 * kind(b) + 1000 * rank(b) + 10000 * rank(c) + 100000 * kind(c)
+    select generic type (d)
+    declared type is (character(len=*))
+      n = -n
+    end select
+  end subroutine s
+end module m
+program p
+  use m
+  implicit none
+  integer :: n
+  call s(1, 2d0, .true., 'a', n)
+  if (n /= -400804) error stop 1
+  call s([1_8], [2], [.true.], 1, n)
+  if (n /= 411418) error stop 2
+  call s(reshape([1.0], [1, 1]), 2, 3_8, 1, n)
+  if (n /= 800424) error stop 3
+  print *, 'PASS'
+end program p
+!@ v70
+module m
+  implicit none
+  type :: pt
+    real :: x = 0
+  end type pt
+  type :: holder
+    integer :: tag = 0
+    type(pt), allocatable :: p(:)
+    class(pt), allocatable :: q
+  end type holder
+contains
+  generic subroutine set(x, v)
+    type(pt, holder), rank(0:1), intent(inout) :: x
+    real, intent(in) :: v
+    integer :: i
+    select generic rank (x)
+    rank (0)
+      select generic type (x)
+      declared type is (pt)
+        x%x = v
+      declared type is (holder)
+        x%tag = x%tag + 1
+        if (allocated(x%p)) call set(x%p, v)
+        if (allocated(x%q)) call set(x%q, v + 1)
+      end select
+    rank (1)
+      do i = 1, size(x)
+        call set(x(i), v + i)
+      end do
+    end select
+  end subroutine set
+end module m
+program p
+  use m
+  implicit none
+  type(holder) :: h(2)
+  allocate (h(1)%p(3))
+  allocate (h(2)%q)
+  call set(h, 10.0)
+  if (any(h(1)%p%x /= [12.0, 13.0, 14.0])) error stop 1
+  if (h(2)%q%x /= 13) error stop 2
+  if (any(h%tag /= 1)) error stop 3
+  print *, 'PASS'
+end program p
+!@ v71
+module m
+  implicit none
+contains
+  generic function f(x) result(r)
+    type(integer([4, 8]), real([4, 8])), rank(1:3), intent(in) :: x
+    typeof(x) :: r(size(x, dim=1))
+    integer :: i
+    select generic rank (x)
+    rank (1)
+      r = x
+    rank (2)
+      r = sum(x, dim=2)
+    rank (3)
+      do i = 1, size(x, dim=1)
+        r(i) = sum(x(i, :, :))
+      end do
+    end select
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(2, 3), i
+  real(8) :: d(2, 3, 2)
+  a = reshape([(i, i = 1, 6)], [2, 3])
+  d = reshape([(real(i, kind=8), i = 1, 12)], [2, 3, 2])
+  if (any(f(a) /= [9, 12])) error stop 1
+  if (any(f(a(2:1:-1, :)) /= [12, 9])) error stop 2
+  if (any(f(a(1, 3:1:-1)) /= [5, 3, 1])) error stop 3
+  if (any(f(d) /= [36d0, 42d0])) error stop 4
+  if (any(f(f(f(d))) /= [36d0, 42d0])) error stop 5
+  if (size(f(a(:, [1, 3]))) /= 2 .or. any(f(a(:, [1, 3])) /= [6, 8])) error stop 6
+  print *, 'PASS'
+end program p
+!@ v72
+module m
+  implicit none
+contains
+  generic subroutine swap(a, b)
+    type(integer, real, character(len=*)), rank(0:1), intent(inout) :: a
+    typeof(a), rank(rank(a)), intent(inout) :: b
+    typeof(a) :: t
+    integer :: i
+    select generic rank (a)
+    rank (0)
+      t = a; a = b; b = t
+    rank (1)
+      do i = 1, size(a)
+        call swap(a(i), b(i))
+      end do
+    end select
+  end subroutine swap
+end module m
+program p
+  use m
+  implicit none
+  integer :: i(4) = [1, 2, 3, 4]
+  character(len=5) :: s(2) = ['hello', 'world']
+  call swap(i(1:2), i(3:4))
+  if (any(i /= [3, 4, 1, 2])) error stop 1
+  call swap(s(1)(1:2), s(2)(4:5))
+  if (s(1) /= 'ldllo' .or. s(2) /= 'worhe') error stop 2
+  call swap(s(1)(5:5), s(2)(1:1))
+  if (s(1) /= 'ldllw' .or. s(2) /= 'oorhe') error stop 3
+  print *, 'PASS'
+end program p
+!@ v73
+module m
+  implicit none
+  interface max
+    procedure maxs
+  end interface max
+contains
+  function maxs(a, b) result(c)
+    character(len=1), intent(in) :: a
+    integer, intent(in) :: b
+    integer :: c
+    c = 999
+  end function maxs
+  generic function sum(x) result(n)
+    type(character(len=*), logical), rank(1:2), intent(in) :: x
+    integer :: n
+    select generic type (x)
+    declared type is (logical)
+      n = count(x)
+    declared type is (character(len=*))
+      n = sum(len_trim(x))
+    end select
+  end function sum
+  generic function max(a, b) result(c)
+    type(character(len=*), logical), intent(in) :: a
+    logical, intent(in) :: b
+    integer :: c
+    c = max(3, 4)
+  end function max
+end module m
+program p
+  use m
+  implicit none
+  if (sum([1, 2, 3]) /= 6) error stop 1
+  if (sum(['ab ', 'cde']) /= 5) error stop 2
+  if (sum(reshape([.true., .true.], [1, 2])) /= 2) error stop 3
+  if (any(sum(reshape([1, 2, 3, 4], [2, 2]), dim=1) /= [3, 7])) error stop 4
+  if (max('a', .true.) /= 4 .or. max('a', 1) /= 999 .or. max(1, 2, 9) /= 9) error stop 5
+  print *, 'PASS'
+end program p
+!@ v74
+module m
+  implicit none
+contains
+  generic subroutine f(x, n)
+    type(integer, real), rank(1:2), intent(in) :: x
+    integer, intent(out) :: n
+    n = 0
+    lab: block
+      integer :: i
+      do i = 1, 3
+        sel: select generic rank (x)
+        rank (1)
+          if (i == 2) exit sel
+          n = n + 1
+          if (i == 3) exit lab
+        rank (2)
+          if (i == 2) exit lab
+          n = n + 10
+        end select sel
+        n = n + 100
+      end do
+      n = -1
+    end block lab
+  end subroutine f
+  generic function crit(x) result(n)
+    type(integer, real), rank(0:1), intent(in) :: x
+    integer :: n
+    outer: if (rank(x) == 0) then
+      n = 1
+      select generic type (x)
+      declared type is (integer)
+        exit outer
+      end select
+      n = 2
+    else
+      n = 3
+    end if outer
+  end function crit
+end module m
+program p
+  use m
+  implicit none
+  integer :: n
+  call f([1], n)
+  if (n /= 202) error stop 1
+  call f(reshape([1.0], [1, 1]), n)
+  if (n /= 110) error stop 2
+  if (crit(1) /= 1 .or. crit(1.0) /= 2 .or. crit([1]) /= 3) error stop 3
+  print *, 'PASS'
+end program p
+!@ v75
+module m
+  implicit none
+contains
+  generic function f(x, y) result(c)
+    type(character(len=*), integer), intent(in) :: x
+    type(character(len=*), integer), intent(in) :: y
+    character(len=:), allocatable :: c
+    c = str(x) // '|' // str(y)
+  end function f
+  generic function str(x) result(c)
+    type(character(len=*), integer([4, 8]), real([4, 8]), logical), intent(in) :: x
+    character(len=:), allocatable :: c
+    character(len=30) :: b
+    select generic type (x)
+    declared type is (character(len=*))
+      c = x
+      return
+    declared type is (logical)
+      c = trim(merge('yes', 'no ', x))
+      return
+    declared type is (real)
+      write (b, '(f0.2)') x
+    declared type is (real(8))
+      write (b, '(f0.4)') x
+    declared type default
+      write (b, '(i0)') x
+    end select
+    c = trim(b)
+  end function str
+end module m
+program p
+  use m
+  implicit none
+  character(len=:), allocatable :: s
+  s = f('ab ', 12) // f(3, 'z')
+  if (s /= 'ab |123|z') error stop 1
+  if (str(1.25) // str(2.5d0) // str(.false.) /= '1.252.5000no') error stop 2
+  if (len(str('  ')) /= 2 .or. str(-5000000000_8) /= '-5000000000') error stop 3
+  print *, 'PASS'
+end program p
+!@ v76
+module m
+  implicit none
+contains
+  generic function f(x) result(r)
+    type(integer, real), rank(0:1), intent(in) :: x
+    real :: r
+    integer :: i
+    real, parameter :: w(0:1) = [10.0, 20.0]
+    real, parameter :: c = w(rank(x)) + kind(x)
+    real :: loc(merge(3, 5, rank(x) == 0))
+    loc = [(c, i = 1, size(loc))]
+    r = sum(loc)
+    select case (rank(x))
+    case (0)
+      r = r + 0.5
+    case (1:)
+      r = r + 0.25
+    end select
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(1) /= 42.5) error stop 1
+  if (f([1.0]) /= 120.25) error stop 2
+  print *, 'PASS'
+end program p
+!@ v77
+module m
+  implicit none
+contains
+  generic subroutine bump(x)
+    type(integer, real), intent(inout), rank(1) :: x
+    typeof(x), pointer :: p(:)
+    typeof(x), target :: t(size(x))
+    integer :: i
+    p => t
+    p = x
+    do concurrent (i = 1:size(x)) shared(p, x)
+      x(i) = p(size(x) + 1 - i)
+    end do
+    where (x > 2)
+      x = -x
+    elsewhere
+      x = x + 100
+    end where
+  end subroutine bump
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(4) = [1, 2, 3, 4]
+  real :: b(3) = [1.0, 2.0, 3.0]
+  call bump(a); call bump(b(3:1:-1))
+  if (any(a /= [-4, -3, 102, 101])) error stop 1
+  if (any(b /= [-3.0, 102.0, 101.0])) error stop 2
+  print *, 'PASS'
+end program p
+!@ v78
+module a
+  implicit none
+  type :: t
+    integer :: i = 1
+  end type t
+contains
+  generic function f(x) result(n)
+    type(t, integer), rank(0:1), intent(in) :: x
+    integer :: n
+    n = 1
+  end function f
+end module a
+module b
+  use a, only: ta => t
+  implicit none
+  type :: t
+    integer :: i = 2
+  end type t
+contains
+  generic function f(x) result(n)
+    type(t, real), rank(0:1), intent(in) :: x
+    integer :: n
+    n = 2
+    select generic type (x)
+    declared type is (t)
+      n = 20 + size([x])
+    end select
+  end function f
+  generic function both(x) result(n)
+    type(t, ta), intent(in) :: x
+    integer :: n
+    select generic type (x)
+    declared type is (ta)
+      n = 1
+    declared type is (t)
+      n = 2
+    end select
+  end function both
+end module b
+program p
+  use a, only: f, t
+  use b, only: f, both, t2 => t
+  implicit none
+  if (f(t()) /= 1 .or. f(t2()) /= 21) error stop 1
+  if (f([t2(), t2()]) /= 22 .or. f(1.0) /= 2 .or. f(1) /= 1) error stop 2
+  if (both(t()) /= 1 .or. both(t2()) /= 2) error stop 3
+  print *, 'PASS'
+end program p
+!@ v79
+module m
+  implicit none
+contains
+  generic subroutine s(x)
+    type(integer, real, character(len=*)), rank(0:2), intent(in) :: x
+    integer :: n
+    if (.false.) call s(x)
+    n = 0
+    call inner(x)
+    if (n /= max(1, product(shape(x)))) error stop 7
+  contains
+    subroutine inner(y)
+      typeof(x), rank(rank(x)), intent(in) :: y
+      select generic rank (x)
+      rank (0)
+        n = 1
+        if (y /= x) error stop 8
+      rank (1:2)
+        n = size(y)
+        if (any(y /= x)) error stop 9
+      end select
+    end subroutine inner
+  end subroutine s
+end module m
+program p
+  use m
+  implicit none
+  call s(1); call s([1.0, 2.0]); call s('abc'); call s(['ab', 'cd'])
+  call s(reshape(['ab', 'cd'], [1, 2]))
+  print *, 'PASS'
+end program p
+!@ v80
+module m
+  implicit none
+contains
+  generic subroutine get(x, ok)
+    type(integer, real, character(len=:)), allocatable, rank(0:1), intent(out) :: x
+    logical, intent(out) :: ok
+    ok = .not. allocated(x)
+    select generic type (x)
+    declared type is (character(len=*))
+      select generic rank (x)
+      rank (0)
+        x = 'hello'
+      rank (1)
+        allocate (character(len=3) :: x(2))
+        x = 'abc'
+      end select
+    declared type default
+      select generic rank (x)
+      rank (0)
+        x = 5
+      rank (1)
+        x = [1, 2, 3]
+      end select
+    end select
+  end subroutine get
+end module m
+program p
+  use m
+  implicit none
+  character(len=:), allocatable :: c, d(:)
+  integer, allocatable :: i(:)
+  real, allocatable :: r
+  logical :: ok
+  c = 'zz'
+  call get(c, ok)
+  if (.not. ok .or. c /= 'hello') error stop 1
+  call get(d, ok)
+  if (len(d) /= 3 .or. any(d /= 'abc')) error stop 2
+  i = [9]
+  call get(i, ok); call get(r, ok)
+  if (size(i) /= 3 .or. r /= 5.0) error stop 3
+  print *, 'PASS'
+end program p
+!@ v81
+module m
+  implicit none
+contains
+  generic subroutine f(x, n)
+    type(integer, real), allocatable, rank(0:2), intent(inout) :: x
+    integer, intent(out) :: n
+    n = 1
+    if (allocated(x)) n = 2
+  end subroutine f
+  generic subroutine f(x, n)
+    type(integer, real), pointer, rank(0:2), intent(inout) :: x
+    integer, intent(out) :: n
+    n = 3
+    if (associated(x)) n = 4
+  end subroutine f
+end module m
+program p
+  use m
+  implicit none
+  integer, allocatable :: a(:)
+  real, pointer :: q(:, :) => null()
+  integer :: n
+  call f(a, n)
+  if (n /= 1) error stop 1
+  allocate (q(1, 1))
+  call f(q, n)
+  if (n /= 4) error stop 2
+  print *, 'PASS'
+end program p
+!@ v82
+module m
+  implicit none
+contains
+  generic subroutine f(x, k)
+    type(integer([4, 8]), real([4, 8]), logical), value :: x
+    integer, intent(out) :: k
+    select generic type (x)
+    declared type is (logical)
+      x = .not. x
+      k = merge(1, 0, x)
+    declared type default
+      x = x + 1
+      k = int(x)
+    end select
+  end subroutine f
+end module m
+program p
+  use m
+  implicit none
+  integer :: i = 4, k
+  real(8) :: d = 2.5d0
+  logical :: l = .true.
+  call f(i, k)
+  if (i /= 4 .or. k /= 5) error stop 1
+  call f(d, k)
+  if (d /= 2.5d0 .or. k /= 3) error stop 2
+  call f(l, k)
+  if (.not. l .or. k /= 0) error stop 3
+  call f(7_8, k)
+  if (k /= 8) error stop 4
+  print *, 'PASS'
+end program p
+!@ v83
+module m
+  implicit none
+  interface f
+    procedure f
+  end interface f
+contains
+  function f(x) result(y)
+    real, intent(in) :: x
+    real :: y
+    y = x + 1
+  end function f
+  function ap(g, x) result(y)
+    interface
+      function g(x) result(y)
+        real, intent(in) :: x
+        real :: y
+      end function g
+    end interface
+    real, intent(in) :: x
+    real :: y
+    y = g(x)
+  end function ap
+end module m
+module m2
+  use m
+  implicit none
+contains
+  generic function f(x) result(y)
+    type(integer, logical), intent(in) :: x
+    integer :: y
+    y = 7
+  end function f
+end module m2
+program p
+  use m2
+  implicit none
+  if (f(1.0) /= 2) error stop 1
+  if (f(1) /= 7) error stop 2
+  if (ap(f, 3.0) /= 4) error stop 3
+  print *, 'PASS'
+end program p
+!@ v84
+module m
+  implicit none
+contains
+  generic function f(x) result(r)
+    type(integer, real), rank(0:1), intent(in) :: x
+    typeof(x) :: r
+    select generic rank (x)
+    rank (0)
+      r = x
+    rank (1)
+      r = sum(x)
+    end select
+  end function f
+  generic function pt(x) result(r)
+    type(integer, real), pointer, rank(1:2), intent(in) :: x
+    integer :: r
+    r = 0
+    if (associated(x)) r = size(x) * 10 + lbound(x, dim=1)
+  end function pt
+end module m
+program p
+  use m
+  implicit none
+  integer, target :: a(-1:3) = [1, 2, 3, 4, 5]
+  integer, pointer :: q(:)
+  integer :: i, j
+  if (any([f(1), f([1, 2]), (f([(j, j = 1, i)]), i = 1, 2)] /= [1, 3, 1, 3])) error stop 1
+  if (f((a)) + f(a(::2)) /= 24) error stop 2
+  if (f([f(1.5), f([1.0, 2.0])]) /= 4.5) error stop 3
+  q => a
+  if (pt(q) /= 49) error stop 4
+  q(5:) => a(2:3)
+  if (pt(q) /= 25) error stop 5
+  if (pt(null_i()) /= 0) error stop 6
+  print *, 'PASS'
+contains
+  function null_i() result(z)
+    integer, pointer :: z(:)
+    z => null()
+  end function null_i
+end program p
+!@ v85
+program p
+  implicit none
+  type :: a
+    integer :: i = 3
+  end type a
+  type :: b
+    real :: r = 4
+  end type b
+  interface operator(.add.)
+    procedure add
+  end interface
+  integer :: calls = 0
+  if (.not. (a() .add. 2) == 5) error stop 1
+  if (.not. (b(1.5) .add. 2) == 3) error stop 2
+  call twice(a())
+  call twice(b())
+  call twice(a())
+  if (calls /= 1 + 1 + 2 + 2) error stop 3
+  print *, 'PASS'
+contains
+  generic function add(x, k) result(n)
+    type(a, b), intent(in) :: x
+    integer, intent(in) :: k
+    integer :: n
+    select generic type (x)
+    declared type is (a)
+      n = x%i + k
+    declared type is (b)
+      n = int(x%r) + k
+    end select
+  end function add
+  generic subroutine twice(x)
+    type(a, b), intent(in) :: x
+    integer, save :: c = 0
+    c = c + 1
+    calls = calls + c
+    if (c == 2) calls = calls + 1
+    if (int((x .add. 0)) == 4) calls = calls + 1
+  end subroutine twice
+end program p
+!@ v86
+module m
+  implicit none
+contains
+  generic function tr(x, y) result(n)
+    type(integer, real), rank(1:2), intent(in) :: x
+    typeof(x), rank(rank(x) - 1), intent(in) :: y
+    integer :: n
+    n = 10 * rank(x) + rank(y)
+  end function tr
+  generic function up(x, y, z) result(n)
+    integer, rank(0:2), intent(in) :: x
+    integer, rank(rank(x):2), intent(in) :: y
+    integer, rank(max(rank(x), rank(y)), 3), intent(in) :: z
+    integer :: n
+    n = 100 * rank(x) + 10 * rank(y) + rank(z)
+  end function up
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(1, 1) = 1, c(1, 1, 1) = 1
+  if (tr(a, [1]) /= 21 .or. tr([1.0], 1.0) /= 10) error stop 1
+  if (up(1, 1, 1) /= 0 .or. up(1, [1], [1]) /= 11 .or. up([1], a, c) /= 123) error stop 2
+  if (up(a, a, a) /= 222) error stop 3
+  print *, 'PASS'
+end program p
+!@ v87
+module m
+  implicit none
+contains
+  generic subroutine str(x, n)
+    type(character(len=*), integer), rank(0:1), intent(inout) :: x
+    integer, intent(out) :: n
+    typeof(x) :: loc(2)
+    character(len=2) :: two
+    select generic type (x)
+    declared type is (character(len=*))
+      n = len(loc) + storage_size(x) / 8 * 100
+      loc = 'abcdefgh'
+      two = 'zz'
+      select generic rank (x)
+      rank (0)
+        x = loc(2)
+        x(1:1) = two
+      rank (1)
+        x(1) = loc(1)
+        x(size(x)) = two
+      end select
+    declared type is (integer)
+      loc = 3
+      n = sum(loc)
+      x = n
+    end select
+  end subroutine str
+end module m
+program p
+  use m
+  implicit none
+  character(len=4) :: s, a(3) = '----'
+  character(len=:), allocatable :: d
+  integer :: n
+  call str(s, n)
+  if (s /= 'zbcd' .or. n /= 404) error stop 1
+  call str(a, n)
+  if (a(1) /= 'abcd' .or. a(2) /= '----' .or. a(3) /= 'zz  ') error stop 2
+  d = '123456'
+  call str(d, n)
+  if (d /= 'zbcdef' .or. n /= 606) error stop 3
+  call str(a(2)(2:3), n)
+  if (a(2) /= '-zb-' .or. n /= 202) error stop 4
+  print *, 'PASS'
+end program p
+!@ v88
+module m
+  implicit none
+contains
+  generic function red(f, x) result(r)
+    type(integer, real), rank(1:2), intent(in) :: x
+    interface
+      function f(y) result(z)
+        import :: x
+        typeof(x), rank(rank(x)), intent(in) :: y
+        typeof(x) :: z
+      end function f
+    end interface
+    typeof(x) :: r
+    r = f(x) + call2(f)
+  contains
+    function call2(g) result(q)
+      interface
+        function g(y) result(z)
+          import :: x
+          typeof(x), rank(rank(x)), intent(in) :: y
+          typeof(x) :: z
+        end function g
+      end interface
+      typeof(x) :: q
+      q = 2 * g(x)
+    end function call2
+  end function red
+  generic subroutine order(x, less)
+    type(integer, real), intent(inout) :: x(:)
+    interface
+      pure function less(a, b) result(l)
+        import :: x
+        typeof(x), intent(in) :: a, b
+        logical :: l
+      end function less
+    end interface
+    typeof(x) :: t
+    integer :: i, j
+    do i = 1, size(x)
+      do j = 1, size(x) - i
+        if (less(x(j + 1), x(j))) then
+          t = x(j); x(j) = x(j + 1); x(j + 1) = t
+        end if
+      end do
+    end do
+  end subroutine order
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(4) = [3, 1, 4, 1]
+  if (red(s1, [1, 2, 3]) /= 18) error stop 1
+  if (red(s2, reshape([1.0, 2.0], [1, 2])) /= 6.0) error stop 2
+  call order(a, gt)
+  if (any(a /= [4, 3, 1, 1])) error stop 3
+  print *, 'PASS'
+contains
+  function s1(y) result(z)
+    integer, intent(in) :: y(:)
+    integer :: z
+    z = sum(y)
+  end function s1
+  function s2(y) result(z)
+    real, intent(in) :: y(:, :)
+    real :: z
+    z = maxval(y)
+  end function s2
+  pure function gt(a, b) result(l)
+    integer, intent(in) :: a, b
+    logical :: l
+    l = a > b
+  end function gt
+end program p
+!@ v89
+module m
+  implicit none
+  type :: a
+    integer :: i = 0
+  end type a
+  type, extends(a) :: a2
+  end type a2
+  type :: b
+    integer :: i = 0
+  end type b
+  integer, save :: fin = 0
+  type :: c
+    integer :: i = 0
+  contains
+    final :: fc
+  end type c
+contains
+  subroutine fc(x)
+    type(c), intent(inout) :: x
+    fin = fin + x%i
+  end subroutine fc
+  generic subroutine clone(x, y)
+    class(a, b, c), rank(0:1), intent(in) :: x
+    classof(x), allocatable, rank(rank(x)), intent(out) :: y
+    allocate (y, source=x)
+  end subroutine clone
+  generic function kind_of(x) result(k)
+    class(a, b, c), rank(0:1), intent(in) :: x
+    character(len=:), allocatable :: k
+    k = 'd'
+    select generic type (x)
+    declared type is (a)
+      select type (x)
+      class is (a2)
+        k = 'x'
+      class default
+        k = 'a'
+      end select
+    end select
+  end function kind_of
+end module m
+program p
+  use m
+  implicit none
+  class(a), allocatable :: q, r(:)
+  class(c), allocatable :: cc
+  call clone(a2(4), q)
+  if (q%i /= 4 .or. .not. same_type_as(q, a2())) error stop 1
+  call clone([a2(1), a2(2)], r)
+  if (size(r) /= 2 .or. r(2)%i /= 2) error stop 2
+  allocate (cc)
+  cc%i = 5
+  fin = 0
+  if (kind_of(q) /= 'x' .or. kind_of(r) /= 'x' .or. kind_of(b()) /= 'd' .or. kind_of(a()) /= 'a') error stop 3
+  if (kind_of(cc) /= 'd') error stop 4
+  print *, 'PASS'
+end program p
+!@ v90
+module m
+  implicit none
+contains
+  generic subroutine s(x, y, z, n)
+    type(integer, real), rank(0:2), intent(in) :: x
+    type(integer, real), rank(0:2), intent(in) :: y
+    type(integer, real, logical), rank(0:3), intent(in) :: z
+    integer, intent(out) :: n
+    n = rank(x) + 10 * rank(y) + 100 * rank(z)
+    if (n == 0) call leaf(x)
+  contains
+    subroutine leaf(q)
+      typeof(x), rank(rank(x)), intent(in) :: q
+      n = -1 + size(shape(q))
+    end subroutine leaf
+  end subroutine s
+  generic subroutine big(x, y, n)
+    type(integer([4, 8]), real([4, 8]), complex([4, 8]), logical, character(len=*)), rank(0:7), intent(in) :: x
+    type(integer([4, 8]), real([4, 8]), complex([4, 8]), logical, character(len=*)), rank(0:7), intent(in) :: y
+    integer, intent(out) :: n
+    n = rank(x) + 10 * rank(y) + size(shape(y))
+  end subroutine big
+end module m
+program p
+  use m
+  implicit none
+  integer :: n
+  call s(1, 2.0, .true., n)
+  if (n /= -1) error stop 1
+  call s([1], 2.0, [.true.], n)
+  if (n /= 101) error stop 2
+  call big('a', [(1.0, 2.0)], n)
+  if (n /= 11) error stop 3
+  print *, 'PASS'
+end program p
+!@ v91
+module m
+  implicit none
+contains
+  generic subroutine f(x, n)
+    type(integer, real), rank(0:1), intent(in) :: x
+    integer, intent(out) :: n
+    block
+      integer, save :: k = 10
+      typeof(x), save, pointer :: keep => null()
+      k = k + 1
+      if (.not. associated(keep)) then
+        allocate (keep)
+        keep = 0
+      end if
+      select generic rank (x)
+      rank (0)
+        keep = keep + x
+      rank (1)
+        keep = keep + sum(x)
+      end select
+      n = k * 100 + int(keep)
+    end block
+  end subroutine f
+end module m
+program p
+  use m
+  implicit none
+  integer :: n
+  call f(1, n); call f(2, n)
+  if (n /= 1203) error stop 1
+  call f([5, 6], n)
+  if (n /= 1111) error stop 2
+  call f(2.5, n); call f(2.5, n); call f(2.5, n)
+  if (n /= 1307) error stop 3
+  call f(1, n)
+  if (n /= 1304) error stop 4
+  print *, 'PASS'
+end program p
+!@ v92
+module kinds
+  implicit none
+  integer, parameter :: ik(*) = [4, 8], rk(0:1) = [8, 4], ck(1) = 1
+end module kinds
+module m
+  use kinds, only: ints => ik, rk, ck
+  implicit none
+contains
+  generic function f(x, c) result(n)
+    type(integer(ints), real(kind=rk(1:0:-1)), complex([rk]), logical([4])), intent(in) :: x
+    character(kind=ck, len=*), rank(0:1), intent(in) :: c
+    integer :: n
+    n = kind(x) * 100 + len(c)
+    select generic type (x)
+    declared type is (complex(rk(0)))
+      n = n + 1000
+    declared type is (integer(ints(2)))
+      n = n + 2000
+    declared type is (logical)
+      n = n + 3000
+    end select
+    select generic type (c)
+    declared type is (character(*))
+      n = n + 10000
+    end select
+  end function f
+end module m
+program p
+  use m
+  implicit none
+  if (f(1_8, 'ab') /= 12802) error stop 1
+  if (f((1d0, 0d0), ['abc']) /= 11803) error stop 2
+  if (f((1.0, 0.0), '') /= 10400) error stop 3
+  if (f(.true., 'a') /= 13401 .or. f(1d0, 'a') /= 10801) error stop 4
+  print *, 'PASS'
+end program p
+!@ v93
+module m
+  implicit none
+contains
+  generic function dot(a, b) result(c)
+    type(integer([4, 8]), real([4, 8]), complex([4, 8])), rank(1:2), intent(in) :: a
+    typeof(a), rank(1:2), intent(in) :: b
+    typeof(a), allocatable, rank(max(1, rank(a) + rank(b) - 2)) :: c
+    select generic rank (a)
+    rank (1)
+      select generic rank (b)
+      rank (1)
+        c = [dot_product(a, b)]
+      rank (2)
+        c = matmul(a, b)
+      end select
+    rank (2)
+      c = matmul(a, b)
+    end select
+  end function dot
+end module m
+program p
+  use m
+  implicit none
+  integer :: a(2, 2) = reshape([1, 2, 3, 4], [2, 2])
+  complex :: z(1) = (0.0, 1.0)
+  if (any(dot(a, a) /= reshape([7, 10, 15, 22], [2, 2]))) error stop 1
+  if (any(dot([1, 1], a) /= [3, 7])) error stop 2
+  if (any(dot(a, [1, 1]) /= [4, 6])) error stop 3
+  if (any(dot(z, z) /= (1.0, 0.0))) error stop 4
+  if (size(dot([1_8], [3_8])) /= 1) error stop 5
+  print *, 'PASS'
+end program p
+!@ v94
+module m
+  implicit none
+  type :: list
+    integer :: v = 0
+    type(list), allocatable :: next
+  end type list
+  type :: tree
+    integer :: v = 0
+    type(tree), allocatable :: l, r
+  end type tree
+contains
+  generic recursive function total(x) result(s)
+    type(list, tree), allocatable, intent(in) :: x
+    integer :: s
+    s = 0
+    if (.not. allocated(x)) return
+    s = x%v
+    select generic type (x)
+    declared type is (list)
+      s = s + total(x%next)
+    declared type is (tree)
+      s = s + total(x%l) + total(x%r)
+    end select
+  end function total
+  generic recursive subroutine ins(x, v)
+    type(list, tree), allocatable, intent(inout) :: x
+    integer, intent(in) :: v
+    if (.not. allocated(x)) then
+      allocate (x)
+      x%v = v
+      return
+    end if
+    select generic type (x)
+    declared type is (list)
+      call ins(x%next, v)
+    declared type is (tree)
+      if (v < x%v) then
+        call ins(x%l, v)
+      else
+        call ins(x%r, v)
+      end if
+    end select
+  end subroutine ins
+end module m
+program p
+  use m
+  implicit none
+  type(list), allocatable :: a
+  type(tree), allocatable :: t
+  integer :: i, k(5) = [3, 1, 4, 1, 5]
+  do i = 1, 5
+    call ins(a, k(i)); call ins(t, k(i))
+  end do
+  if (total(a) /= 14 .or. total(t) /= 14) error stop 1
+  if (t%l%r%v /= 1 .or. a%next%next%v /= 4) error stop 2
+  print *, 'PASS'
+end program p
+!@ v95
+module m
+  implicit none
+contains
+  generic subroutine f(x, y, z)
+    type(integer, real), rank(0:1), intent(in) :: x
+    typeof(x), rank(rank(x)), intent(in), optional :: y
+    typeof(x), rank(rank(x)), allocatable, intent(inout), optional :: z
+    if (present(z)) then
+      if (present(y)) then
+        z = x + y
+      else
+        z = x
+      end if
+    end if
+  end subroutine f
+end module m
+program p
+  use m
+  implicit none
+  integer, allocatable :: a(:), n(:)
+  real, allocatable :: r
+  call f([1, 2], [3, 4], a)
+  if (any(a /= [4, 6])) error stop 1
+  call f(2.0, z=r)
+  if (r /= 2) error stop 2
+  call f([1, 2, 3], n, a)
+  if (size(a) /= 3 .or. a(3) /= 3) error stop 3
+  call f(z=r, y=0.5, x=r + 1)
+  if (r /= 3.5) error stop 4
+  print *, 'PASS'
+end program p
+!@ pdt1
+module mats
+  implicit none
+  type :: matrix(k)
+    integer, kind :: k = 4
+    real(k), allocatable :: a(:, :)
+    real(k) :: scale = 1
+  end type matrix
+  type :: vec(d, k)
+    integer, kind :: d, k = 8
+    real(k) :: x(d) = 0
+    type(vec(d, k)), pointer :: next => null()
+  contains
+    procedure, private :: len3_4, len3_8, len2_8
+    generic :: length => len3_4, len3_8, len2_8
+    procedure, nopass :: hello
+  end type vec
+  interface trace
+    module procedure trace4, trace8
+  end interface trace
+contains
+  subroutine hello()
+    print *, 'hello'
+  end subroutine hello
+  real(4) function trace4(m) result(r)
+    type(matrix), intent(in) :: m
+    integer :: i
+    r = 0
+    do i = 1, size(m%a, dim=1)
+      r = r + m%a(i, i) * m%scale
+    end do
+  end function trace4
+  real(8) function trace8(m) result(r)
+    type(matrix(8)), intent(in) :: m
+    integer :: i
+    r = 0
+    do i = 1, size(m%a, dim=1)
+      r = r + m%a(i, i) * m%scale
+    end do
+  end function trace8
+  real(4) function len3_4(v) result(r)
+    class(vec(3, 4)), intent(in) :: v
+    r = norm2(v%x)
+  end function len3_4
+  real(8) function len3_8(v) result(r)
+    class(vec(3)), intent(in) :: v
+    r = norm2(v%x)
+  end function len3_8
+  real(8) function len2_8(v) result(r)
+    class(vec(d=2)), intent(in) :: v
+    r = norm2(v%x)
+  end function len2_8
+  generic subroutine describe(v)
+    type(vec(d=[2, 3], k=[4, 8])), intent(in) :: v
+    print *, 'vec', v%d, v%k, kind(v%x), size(v%x), sum(v%x)
+  end subroutine describe
+end module mats
+program k1
+  use mats
+  implicit none
+  integer, parameter :: wp = kind(1.0d0)
+  type(matrix) :: m
+  type(matrix(wp)) :: n
+  type(vec(3)) :: v
+  type(vec(3, 4)) :: w
+  type(vec(d=2, k=wp)), target :: u(2)
+  class(vec(3)), allocatable :: c
+  allocate (m%a(2, 2), n%a(3, 3))
+  m%a = 1.5; n%a = 2.5_wp
+  n%scale = 2
+  print *, trace(m), trace(n), m%k, n%k, kind(n%scale)
+  v = vec(3)([1.0_wp, 2.0_wp, 2.0_wp])
+  w = vec(3, 4)(x=[3.0, 0.0, 4.0])
+  u = [vec(2)([3.0_wp, 4.0_wp]), vec(2, 8)([1.0_wp, 0.0_wp])]
+  u(1)%next => u(2)
+  print *, v%length(), w%length(), u(1)%length(), u(2)%length(), u(1)%next%x
+  call describe(v)
+  call describe(w)
+  call describe(u(1))
+  call v%hello()
+  allocate (vec(3) :: c)
+  c%x = 7
+  print *, c%length()
+  m = matrix(4)(reshape([1.0, 2.0, 3.0, 4.0], [2, 2]), 0.5)
+  print *, trace(m)
+  m = matrix(reshape([1.0, 2.0, 3.0, 4.0], [2, 2]))
+  print *, trace(m)
+  select type (c)
+  type is (vec(3))
+    print *, 'vec(3)'
+  end select
+  print *, size([vec(3) :: v, v]), storage_size(w), storage_size(v)
+end program k1
+!> 3.00000000 15.000000000000000 4 8 8
+!> 3.0000000000000000 5.00000000 5.0000000000000000 1.0000000000000000 1.0000000000000000 0.0000000000000000
+!> vec 3 8 8 3 5.0000000000000000
+!> vec 3 4 4 3 7.00000000
+!> vec 2 8 8 2 7.0000000000000000
+!> hello
+!> 12.124355652982141
+!> 2.50000000
+!> 5.00000000
+!> vec(3)
+!> 2 256 320
+!@ pdt2
+module shapes
+  implicit none
+  type, abstract :: base(k)
+    integer, kind :: k
+    real(k) :: x = 0
+  contains
+    procedure, private, nopass :: none
+  end type base
+  type, extends(base) :: circle(n)
+    integer, kind :: n = 2
+    real(k) :: c(n) = 1
+    integer :: tag(k) = k * 10 + n
+  end type circle
+  type, extends(circle) :: big
+    logical :: flag = .true.
+  end type big
+  type :: holder(k)
+    integer, kind :: k = 8
+    class(base(k)), allocatable :: b
+    type(circle(k, 3)) :: inside
+  contains
+    final :: free4, free8
+  end type holder
+  integer :: freed4 = 0, freed8 = 0
+contains
+  subroutine none()
+  end subroutine none
+  subroutine free4(h)
+    type(holder(4)), intent(inout) :: h
+    freed4 = freed4 + 1
+  end subroutine free4
+  subroutine free8(h)
+    type(holder(8)), intent(inout) :: h
+    freed8 = freed8 + 1
+  end subroutine free8
+  subroutine work()
+    type(holder) :: a
+    type(holder(4)) :: b, c
+    allocate (circle(8, 2) :: a%b)
+    allocate (big(4, 5) :: b%b)
+    a%b%x = 3
+    select type (q => a%b)
+    type is (circle(8))
+      print *, 'circle(8,2)', q%n, q%k, q%c, q%tag, q%x
+    class default
+      print *, 'WRONG'
+    end select
+    select type (q => b%b)
+    class is (circle(k=4, n=5))
+      print *, 'class circle(4,5)', q%n, size(q%c), q%tag(1), q%k
+    end select
+    select type (q => b%b)
+    type is (big(4, 5))
+      print *, q%flag, q%circle%tag(2), q%circle%k, q%n
+    end select
+    print *, a%inside%n, a%inside%k, kind(b%inside%c), same_type_as(a%inside, circle(8, 3)()), same_type_as(a%inside, b%inside)
+  end subroutine work
+end module shapes
+program k2
+  use shapes
+  implicit none
+  integer, parameter :: list(2) = [4, 8]
+  integer :: i
+  call work()
+  print *, freed4, freed8
+  block
+    type(circle(list(2), n=list(1))) :: z
+    print *, z%n, z%k, size(z%c), sum(z%c)
+  end block
+  do i = 1, 2
+    block
+      type(circle(4, 7)) :: z(3)
+      print *, z(1)%n, size(z), z(2)%c(7)
+    end block
+  end do
+contains
+  generic subroutine s(z)
+    type(circle([4, 8], [1, 2])), intent(in) :: z
+    type(circle(z%k, 9)) :: y
+    print *, y%n, y%k
+  end subroutine s
+end program k2
+!> circle(8,2) 2 8 1.0000000000000000 1.0000000000000000 82 82 82 82 82 82 82 82 3.0000000000000000
+!> class circle(4,5) 5 5 45 4
+!> T 45 4 5
+!> 3 8 4 T F
+!> 2 1
+!> 4 8 4 4.0000000000000000
+!> 7 3 1.00000000
+!> 7 3 1.00000000
+!@ pdt3
+module kinds
+  implicit none
+  integer, parameter :: sp = kind(1.0), dp = kind(1d0)
+end module kinds
+module tensors
+  use kinds
+  implicit none
+  private
+  public :: tensor, norm2_of, operator(+), mul, assignment(=)
+  type :: tensor(k, r, c)
+    integer, kind :: k = dp, r, c = 1
+    real(k), private :: v(r, c) = 0
+  contains
+    procedure, private :: get_s, get_d
+    generic, public :: get => get_s, get_d
+    procedure :: set => set_all
+  end type tensor
+  interface operator(+)
+    module procedure add_d
+  end interface
+  interface assignment(=)
+    module procedure to_double
+  end interface
+  interface tensor
+    module procedure from_number
+  end interface
+contains
+  real(sp) function get_s(t, i, j)
+    class(tensor(sp, 2, 2)), intent(in) :: t
+    integer, intent(in) :: i, j
+    get_s = t%v(i, j)
+  end function get_s
+  real(dp) function get_d(t, i, j)
+    class(tensor(dp, 2, 2)), intent(in) :: t
+    integer, intent(in) :: i, j
+    get_d = t%v(i, j)
+  end function get_d
+  subroutine set_all(t, x)
+    class(tensor(dp, 2, 2)), intent(inout) :: t
+    real(dp), intent(in) :: x
+    t%v = x
+  end subroutine set_all
+  function add_d(a, b) result(c)
+    type(tensor(dp, 2, 2)), intent(in) :: a, b
+    type(tensor(dp, 2, 2)) :: c
+    c%v = a%v + b%v
+  end function add_d
+  subroutine to_double(a, b)
+    type(tensor(dp, 2, 2)), intent(out) :: a
+    type(tensor(sp, 2, 2)), intent(in) :: b
+    a%v = b%v
+  end subroutine to_double
+  function from_number(x) result(t)
+    real(sp), intent(in) :: x
+    type(tensor(sp, 2, 2)) :: t
+    t%v = x
+  end function from_number
+  generic function norm2_of(t) result(x)
+    type(tensor([sp, dp], [2, 3], [1, 2])), intent(in) :: t
+    real(t%k) :: x
+    x = sqrt(sum(t%v**2))
+  end function norm2_of
+  generic function mul(a, b) result(c)
+    type(tensor([sp, dp], 2, [2, 3])), intent(in) :: a
+    type(tensor(a%k, a%c, [1, 2])), intent(in) :: b
+    type(tensor(a%k, a%r, b%c)) :: c
+    c%v = matmul(a%v, b%v)
+  end function mul
+end module tensors
+module user_types
+  use tensors, only: t => tensor
+  use kinds, only: wp => sp
+  implicit none
+  type node(k)
+    integer, kind :: k
+    integer(k) :: v = 0
+    type(node(k)), pointer :: next => null()
+  end type node
+  type :: pair
+    type(t(wp, 2)) :: a
+    type(t(r=3)) :: b
+  end type pair
+contains
+  recursive function total(n) result(s)
+    type(node(8)), intent(in), pointer :: n
+    integer(8) :: s
+    s = 0
+    if (associated(n)) s = n%v + total(n%next)
+  end function total
+end module user_types
+program k3
+  use tensors
+  use user_types
+  use kinds
+  implicit none
+  type(tensor(sp, 2, 2)) :: s
+  type(tensor(dp, 2, 2)) :: d, e
+  type(pair) :: p
+  type(node(8)), pointer :: list, new
+  type(node(4)) :: tiny
+  type(tensor(r=2, c=2)), allocatable :: many(:)
+  class(tensor(dp, 2, 2)), allocatable :: poly
+  integer :: i
+  s = tensor(1.5)
+  d = s
+  e = d + d
+  call d%set(2.0_dp)
+  print *, s%get(1, 2), d%get(2, 2), e%get(1, 1)
+  print *, norm2_of(d), norm2_of(p%a), norm2_of(p%b), kind(p%b%k), p%a%c, tiny%k
+  nullify (list)
+  do i = 1, 4
+    allocate (new)
+    new = node(8)(i, list)
+    list => new
+  end do
+  print *, total(list), list%k, storage_size(tiny%v)
+  allocate (many(3), source=e)
+  many(2) = d + many(1)
+  print *, many%c, size(many), many(2)%get(2, 1)
+  allocate (tensor(dp, 2, 2) :: poly)
+  call poly%set(7d0)
+  print *, poly%get(1, 1), poly%k
+  print *, norm2_of(mul(tensor(2.0), tensor(3.0)))
+end program k3
+!> 1.50000000 2.0000000000000000 3.0000000000000000
+!> 4.0000000000000000 0.00000000 0.0000000000000000 4 1 4
+!> 10 8 32
+!> 2 3 5.0000000000000000
+!> 7.0000000000000000 8
+!> 24.0000000
+!@ pdt4
+module lists
+  implicit none
+  type :: stack(k, cap)
+    integer, kind :: k = kind(0), cap = 4
+    integer, private :: n = 0
+    integer(k), private :: item(cap) = 0
+  contains
+    procedure :: push4
+    procedure :: push8
+    generic :: push => push4, push8
+  end type stack
+  interface
+    module subroutine push4(s, i)
+      class(stack(4, 4)), intent(inout) :: s
+      integer(4), intent(in) :: i
+    end subroutine push4
+    module subroutine push8(s, i)
+      class(stack(8, 4)), intent(inout) :: s
+      integer(8), intent(in) :: i
+    end subroutine push8
+    module function depth(s) result(n)
+      type(stack(4, 4)), intent(in) :: s
+      integer :: n
+    end function depth
+  end interface
+end module lists
+submodule (lists) body
+contains
+  module procedure push4
+    s%n = s%n + 1
+    s%item(s%n) = i
+  end procedure push4
+  module procedure push8
+    s%n = s%n + 1
+    s%item(s%n) = i * 10
+  end procedure push8
+  module procedure depth
+    type(stack(4, 100)) :: other
+    n = s%n + size(other%item)
+  end procedure depth
+end submodule body
+program k4
+  use lists
+  implicit none
+  type(stack) :: a
+  type(stack(8)) :: b
+  type(stack), parameter :: empty = stack(4)()
+  type :: grid(n, h, k)
+    integer, kind :: n, h = 1, k = kind(1.0)
+    real(k) :: u(1-h:n+h) = 0
+  end type grid
+  type :: enum_like(on)
+    integer, kind :: on
+    character(len=on + 1) :: name = 'abcdefgh'
+    integer :: extra(merge(3, 0, on > 2)) = 7
+  end type enum_like
+  integer :: err
+  call a%push(3)
+  call a%push(4)
+  call b%push(5_8)
+  if (depth(a) /= 102) error stop 1
+  a = empty
+  if (depth(a) /= 100) error stop 2
+  call local(5)
+  block
+    type(enum_like(1)) :: x
+    type(enum_like(3)) :: y
+    if (x%name /= 'ab' .or. len(x%name) /= 2 .or. size(x%extra) /= 0) error stop 3
+    if (y%name /= 'abcd' .or. size(y%extra) /= 3 .or. sum(y%extra) /= 21) error stop 4
+  end block
+  call smooth()
+  call arrays()
+  call files()
+  print *, 'PASS'
+contains
+  subroutine local(m)
+    integer, intent(in) :: m
+    integer, parameter :: w = 8
+    type :: own(k)
+      integer, kind :: k
+      real(k) :: r = k
+      type(stack(w, k)) :: s
+    end type own
+    type(own(w)) :: z(m)
+    type(own(4)), save :: kept
+    if (size(z) /= 5 .or. z(2)%r /= 8 .or. kept%r /= 4) error stop 10
+    if (z(1)%s%cap /= 8 .or. kept%s%cap /= 4 .or. kept%s%k /= 8) error stop 11
+  end subroutine local
+  subroutine smooth()
+    type(grid(8)) :: a, b
+    type(grid(8, h=2)) :: c
+    integer :: i
+    a%u = [(real(i), i = 0, 9)]
+    do concurrent (i = 1:a%n)
+      b%u(i) = (a%u(i-1) + a%u(i+1)) / 2
+    end do
+    if (any(b%u(1:8) /= a%u(1:8))) error stop 20
+    if (lbound(c%u, dim=1) /= -1 .or. ubound(c%u, dim=1) /= 10) error stop 21
+    associate (g => c)
+      if (g%h /= 2 .or. g%n /= 8) error stop 22
+    end associate
+  end subroutine smooth
+  subroutine arrays()
+    type(grid(2)) :: v(3)
+    type(grid(2)), allocatable :: w(:)
+    v = [grid(2)([1, 2, 3, 4]), grid(2)(), grid(2)(u=9.0)]
+    w = v(3:1:-1)
+    if (w(1)%u(0) /= 9 .or. w(3)%u(3) /= 4 .or. w(1)%u(1) + w(2)%u(1) + w(3)%u(1) /= 11) error stop 30
+    if (same_type_as(w, grid(3)())) error stop 31
+  end subroutine arrays
+  subroutine files()
+    type(grid(2)) :: v
+    character(len=80) :: line
+    v%u = [1, 2, 3, 4]
+    write (line, *) v
+    v%u = 0
+    read (line, *) v
+    if (any(v%u /= [1, 2, 3, 4])) error stop 40
+  end subroutine files
+end program k4
+!@ len1
+module mats
+  implicit none
+  type :: matrix(k, m, n)
+    integer, kind :: k = kind(1d0)
+    integer, len :: m, n
+    real(k) :: a(m, n) = 0
+    character(len=m) :: name = 'xy'
+    integer :: plain = 7
+  end type matrix
+contains
+  subroutine show(x)
+    type(matrix(8, *, *)), intent(in) :: x
+    print *, x%m, x%n, x%k, shape(x%a), len(x%name), '[' // x%name // ']', x%plain, sum(x%a)
+  end subroutine show
+  function made(m, n, v) result(r)
+    integer, intent(in) :: m, n
+    real(8), intent(in) :: v
+    type(matrix(8, m, n)) :: r
+    r%a = v
+    r%name = 'made it'
+  end function made
+end module mats
+program l1
+  use mats
+  implicit none
+  type(matrix(8, 2, 3)) :: a
+  type(matrix(m=:, n=:)), allocatable :: b
+  integer :: i
+  call show(a)
+  a%a = 1.5
+  a%a(1, 2) = 10
+  a%name = 'q'
+  call show(a)
+  allocate (matrix(8, 3, 4) :: b)
+  call show(b)
+  b%a(3, 4) = 5
+  b = a
+  call show(b)
+  do i = 1, 2
+    call local(i)
+  end do
+  call show(made(4, 1, 2d0))
+  b = made(5, 2, 3d0)
+  call show(b)
+contains
+  subroutine local(i)
+    integer, intent(in) :: i
+    type(matrix(8, i, i + 1)) :: c, d(2)
+    call show(c)
+    c%a = i
+    d(2) = c
+    call show(d(1))
+    call show(d(2))
+  end subroutine local
+end program l1
+!> 2 3 8 2 3 2 [xy] 7 0.0000000000000000
+!> 2 3 8 2 3 2 [q ] 7 17.500000000000000
+!> 3 4 8 3 4 3 [xy ] 7 0.0000000000000000
+!> 2 3 8 2 3 2 [q ] 7 17.500000000000000
+!> 1 2 8 1 2 1 [x] 7 0.0000000000000000
+!> 1 2 8 1 2 1 [x] 7 0.0000000000000000
+!> 1 2 8 1 2 1 [x] 7 2.0000000000000000
+!> 2 3 8 2 3 2 [xy] 7 0.0000000000000000
+!> 2 3 8 2 3 2 [xy] 7 0.0000000000000000
+!> 2 3 8 2 3 2 [xy] 7 12.000000000000000
+!> 4 1 8 4 1 4 [made] 7 8.0000000000000000
+!> 5 2 8 5 2 5 [made ] 7 30.000000000000000
+!@ len2
+module kinds
+  implicit none
+  integer, parameter :: sp = kind(1.0), dp = kind(1d0)
+end module kinds
+module fields
+  use kinds
+  implicit none
+  type :: field(k, n, h)
+    integer, kind :: k = dp
+    integer, len :: n
+    integer, len :: h = 1
+    real(k) :: u(1-h:n+h) = -1
+    logical :: periodic = .true.
+  contains
+    procedure :: total => total_dp
+    procedure :: smooth
+  end type field
+  type, extends(field) :: named(l)
+    integer, len :: l
+    character(len=l) :: name = 'none'
+    character(len=l), dimension(n, 2) :: tags = '-'
+  end type named
+  type :: pair(n)
+    integer, len :: n
+    type(field(dp, n, 2)) :: x
+    type(field(sp, h=0, n=2*n)) :: y(2)
+    type(field(dp, 3)) :: many(n)
+    real, allocatable :: free(:)
+  end type pair
+  type :: holder
+    integer :: id = 5
+    type(field(n=4)) :: f
+    type(field(n=:, h=:)), allocatable :: g
+  end type holder
+  type(field(n=6)), save :: global
+contains
+  real(dp) function total_dp(self)
+    class(field(dp, *, *)), intent(in) :: self
+    total_dp = sum(self%u(1:self%n))
+  end function total_dp
+  subroutine smooth(self)
+    class(field(dp, *, *)), intent(inout) :: self
+    type(field(dp, self%n, self%h)) :: old
+    integer :: i
+    old%u = self%u
+    do concurrent (i = 1:self%n)
+      self%u(i) = (old%u(i-1) + old%u(i+1)) / 2
+    end do
+  end subroutine smooth
+  subroutine renew(f)
+    type(field(dp, *, *)), intent(out) :: f
+    print *, 'renew', f%n, f%h, lbound(f%u), f%u(1)
+    f%u = 3
+  end subroutine renew
+  subroutine renew_all(f)
+    type(field(dp, *, *)), intent(out) :: f(:)
+    integer :: i
+    do i = 1, size(f)
+      f(i)%u = i
+    end do
+  end subroutine renew_all
+  function doubled(f) result(g)
+    type(field(dp, *, *)), intent(in) :: f
+    type(field(dp, f%n, f%h)) :: g
+    g%u = 2 * f%u
+  end function doubled
+  generic subroutine describe(f)
+    type(field([sp, dp], *, *)), intent(in) :: f
+    print *, 'kind', f%k, 'n', f%n, 'h', f%h, size(f%u)
+  end subroutine describe
+end module fields
+program l6
+  use kinds
+  use fields
+  implicit none
+  type(field(dp, 5)) :: a
+  type(field(n=3, h=0)) :: b(2)
+  type(named(dp, 2, 1, 4)) :: c
+  type(pair(3)) :: p
+  type(pair(:)), allocatable :: q
+  type(holder) :: h, h2
+  class(field(dp, :, :)), allocatable :: poly
+  type(field(dp, :, :)), allocatable :: v(:)
+  integer :: i
+  print *, a%n, a%h, a%k, lbound(a%u), ubound(a%u), a%u
+  a%u = [(real(i, kind=dp), i = 0, 6)]
+  print *, a%total()
+  call a%smooth()
+  print *, a%u
+  a = doubled(a)
+  print *, a%u, lbound(a%u)
+  call renew(a)
+  print *, a%u
+  b(2)%u = 7
+  call renew_all(b)
+  print *, b(1)%u, b(2)%u, b(1)%h
+  print *, c%name, c%tags, c%l, c%field%n, c%n, len(c%name), shape(c%tags)
+  c%tags(2, 1) = 'abcdefg'
+  c%name = 'x'
+  print *, c%tags, '[', c%name, ']', c%total()
+  print *, p%x%n, p%x%h, p%y%n, p%many%n, size(p%many), size(p%many(3)%u), p%y(2)%u, kind(p%y(1)%u)
+  allocate (pair(2) :: q)
+  allocate (q%free(3), source=1.5)
+  q%many(2)%u = 4
+  q = q
+  print *, q%n, q%x%n, size(q%many), q%many(2)%u, q%free
+  q = p
+  print *, q%n, q%x%n, size(q%many), allocated(q%free)
+  h%f%u = 9
+  allocate (field(dp, 2, 2) :: h%g)
+  h%g%u(-1) = 8
+  h2 = h
+  print *, h2%id, h2%f%u, h2%g%u, h2%g%n
+  allocate (named(dp, 3, 1, 2) :: poly)
+  select type (poly)
+  type is (named(dp, *, *, *))
+    poly%u = 2
+    print *, 'named', poly%name, poly%l
+  end select
+  print *, poly%total(), poly%n
+  allocate (field(dp, 2, 0) :: v(3))
+  v(2)%u = [5, 6]
+  v = v(3:1:-1)
+  print *, v(2)%u, v(1)%u, size(v), v%n
+  deallocate (v)
+  global%u(3) = 1
+  print *, global%u
+  call describe(a)
+  call describe(p%y(1))
+  b(1) = field(dp, 3, 0)([1, 2, 3])
+  print *, b(1)%u
+  a = field(dp, 5, 1)(periodic=.false., u=4)
+  print *, a%u, a%periodic
+  c = named(dp, 2, 1, 4)(name='toolong', tags='t', u=[1, 2, 3, 4])
+  print *, c%name, c%tags, c%u
+  print *, a
+  block
+    type(field(dp, a%n + 1)) :: z
+    print *, z%n, sum(z%u)
+  end block
+  associate (w => p%x)
+    print *, w%n, w%h, size(w%u)
+  end associate
+end program l6
+!> 5 1 8 0 6 -1.0000000000000000 -1.0000000000000000 -1.0000000000000000 -1.0000000000000000 -1.0000000000000000 -1.0000000000000000 -1.0000000000000000
+!> 15.000000000000000
+!> 0.0000000000000000 1.0000000000000000 2.0000000000000000 3.0000000000000000 4.0000000000000000 5.0000000000000000 6.0000000000000000
+!> 0.0000000000000000 2.0000000000000000 4.0000000000000000 6.0000000000000000 8.0000000000000000 10.000000000000000 12.000000000000000 0
+!> renew 5 1 0 -1.0000000000000000
+!> 3.0000000000000000 3.0000000000000000 3.0000000000000000 3.0000000000000000 3.0000000000000000 3.0000000000000000 3.0000000000000000
+!> 1.0000000000000000 1.0000000000000000 1.0000000000000000 2.0000000000000000 2.0000000000000000 2.0000000000000000 0
+!> none- - - - 4 2 2 4 2 2
+!> - abcd- - [x ] -2.0000000000000000
+!> 3 2 6 6 3 3 3 3 5 -1.00000000 -1.00000000 -1.00000000 -1.00000000 -1.00000000 -1.00000000 4
+!> 2 2 2 4.0000000000000000 4.0000000000000000 4.0000000000000000 4.0000000000000000 4.0000000000000000 1.50000000 1.50000000 1.50000000
+!> 3 3 3 F
+!> 5 9.0000000000000000 9.0000000000000000 9.0000000000000000 9.0000000000000000 9.0000000000000000 9.0000000000000000 8.0000000000000000 -1.0000000000000000 -1.0000000000000000 -1.0000000000000000 -1.0000000000000000 -1.0000000000000000 2
+!> namedno 2
+!> 6.0000000000000000 3
+!> 5.0000000000000000 6.0000000000000000 -1.0000000000000000 -1.0000000000000000 3 2 2 2
+!> -1.0000000000000000 -1.0000000000000000 -1.0000000000000000 1.0000000000000000 -1.0000000000000000 -1.0000000000000000 -1.0000000000000000 -1.0000000000000000
+!> kind 8 n 5 h 1 7
+!> kind 4 n 6 h 0 6
+!> 1.0000000000000000 2.0000000000000000 3.0000000000000000
+!> 4.0000000000000000 4.0000000000000000 4.0000000000000000 4.0000000000000000 4.0000000000000000 4.0000000000000000 4.0000000000000000 F
+!> toolt t t t 1.0000000000000000 2.0000000000000000 3.0000000000000000 4.0000000000000000
+!> 4.0000000000000000 4.0000000000000000 4.0000000000000000 4.0000000000000000 4.0000000000000000 4.0000000000000000 4.0000000000000000 F
+!> 6 -8.0000000000000000
+!> 3 2 7
+!@ len3
+module trees
+  implicit none
+  private
+  public :: node, block_of, count_freed, put, freed, big
+  type :: node(n)
+    integer, len :: n = 3
+    character(len=n) :: key = '?'
+    type(node(:)), allocatable :: next
+  contains
+    final :: count_freed
+  end type node
+  type :: block_of(k, rows, cols)
+    integer, kind :: k = kind(1.0)
+    integer(8), len :: rows, cols
+    complex(k), private :: z(rows, cols) = (1, 2)
+    logical :: mask(rows) = .true.
+    type(node(rows)) :: label
+    class(node(:)), allocatable :: other
+  end type block_of
+  type, abstract :: shape(n)
+    integer, len :: n
+    real :: w(n) = 0.5
+  contains
+    procedure(area_i), deferred :: area
+  end type shape
+  type, extends(shape), public :: big
+    real :: extra(n, n) = 2
+  contains
+    procedure :: area => area_big
+  end type big
+  abstract interface
+    real function area_i(self)
+      import :: shape
+      class(shape(*)), intent(in) :: self
+    end function area_i
+  end interface
+  integer :: freed = 0
+  interface put
+    module procedure put_node, put_block
+  end interface
+  interface
+    module subroutine put_block(b)
+      type(block_of(4, *, *)), intent(in) :: b
+    end subroutine put_block
+  end interface
+contains
+  subroutine count_freed(x)
+    type(node(*)), intent(inout) :: x
+    freed = freed + x%n
+  end subroutine count_freed
+  recursive subroutine put_node(x)
+    type(node(*)), intent(in) :: x
+    print *, x%n, x%key
+    if (allocated(x%next)) call put_node(x%next)
+  end subroutine put_node
+  real function area_big(self)
+    class(big(*)), intent(in) :: self
+    area_big = sum(self%w) + sum(self%extra)
+  end function area_big
+end module trees
+submodule (trees) more
+contains
+  module procedure put_block
+    print *, b%rows, b%cols, kind(b%rows), sum(b%z), count(b%mask), b%label%n, allocated(b%other)
+  end procedure put_block
+end submodule more
+program l8
+  use trees
+  implicit none
+  type(node(5)), save :: root
+  type(block_of(rows=2_8, cols=3_8)) :: b
+  type(node(:)), allocatable :: x, y
+  type(node(:)), pointer :: p
+  class(*), allocatable :: any
+  type(big(3)) :: s
+  integer :: i
+  root%key = 'first'
+  allocate (node(2) :: root%next)
+  root%next%key = 'zz'
+  allocate (node :: root%next%next)
+  call put(root)
+  call put(b)
+  x = root
+  allocate (y, mold=x)
+  call put(y)
+  deallocate (y)
+  allocate (y, source=x%next)
+  call put(y)
+  call move_alloc(y, x)
+  call put(x)
+  allocate (node(7) :: p)
+  p%key = 'pointer'
+  call put(p)
+  deallocate (p)
+  freed = 0
+  call inner(4)
+  print *, 'freed', freed
+  allocate (node(6) :: any)
+  select type (any)
+  type is (node(*))
+    any%key = 'poly'
+    call put(any)
+  end select
+  print *, s%area(), s%n
+  call put(newer(4, 'abcd'))
+  do i = 1, 3
+    block
+      type(node(i)) :: t
+      t%key = 'xyz'
+      call put(t)
+    end block
+  end do
+  b%other = x
+  call put(b)
+contains
+  subroutine inner(n)
+    integer, intent(in) :: n
+    type(node(n)) :: a, c(2)
+    typeof(a) :: d
+    a%key = 'in'
+    c(2) = a
+    print *, len(c(1)%key), c(2)%key, d%n
+  end subroutine inner
+  function newer(n, text) result(r)
+    integer, intent(in) :: n
+    character(len=*), intent(in) :: text
+    type(node(:)), allocatable :: r
+    allocate (node(n) :: r)
+    r%key = text
+  end function newer
+end program l8
+!> 5 first
+!> 2 zz
+!> 3 ?
+!> 2 3 8 (6.00000000,12.0000000) 2 2 F
+!> 5 ?
+!> 2 zz
+!> 3 ?
+!> 2 zz
+!> 3 ?
+!> 7 pointer
+!> 4 in 4
+!> freed 12
+!> 6 poly
+!> 19.5000000 3
+!> 4 abcd
+!> 1 x
+!> 2 xy
+!> 3 xyz
+!> 2 3 8 (6.00000000,12.0000000) 2 2 T
