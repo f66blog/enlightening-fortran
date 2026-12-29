@@ -14,6 +14,8 @@ An essential, turbo-fast subset of modern Fortran. The compiler, `enfor`, is wri
 *The compiler writes executables for Windows, Linux (x86-64, AArch64, RISC-V), macOS, MS-DOS and WebAssembly directly, without an
 assembler, a linker or a runtime library. The manual is in Japanese; the comments and the error messages are in English.*
 
+**実行ファイルのダウンロード：[Releases](https://github.com/f66blog/enlightening-fortran/releases/latest)**（Windows、macOS、Linux、MS-DOS）
+
 ## 作れるもの
 
 1つのコンパイラが、どの機械の上でも、次のすべての実行ファイルを作れます。
