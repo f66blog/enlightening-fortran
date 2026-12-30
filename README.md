@@ -121,10 +121,12 @@ end subroutine axpy
 ふつうのコンパイラは、機械に依存しない中間表現を作り、そこから各CPUの機械語を作ります。`enfor`は違い、
 **最適化まで済んだx64の機械語を、中間言語として使います**。
 
-    Fortran ─→ x64の機械語（メモリーの中） ─┬→ そのまま：Windows、Linux（x86-64）
-                                            ├→ AArch64：Linux、macOS
-                                            ├→ RISC-V 64、RISC-V 32
-                                            └→ WebAssembly
+    Fortran
+      └→ x64の機械語（メモリーの中）
+           ├→ そのまま：Windows、Linux（x86-64）
+           ├→ AArch64：Linux、macOS
+           ├→ RISC-V 64、RISC-V 32
+           └→ WebAssembly
 
 変数のレジスタへの割り当て、手続きの展開、ループの番地の計算、複数の要素の同時計算は、x64の段階で済ませます。翻訳部は、その機械語を
 解読して手続きと区画に分け、どのレジスタとフラグがどこで必要かを調べてから、相手の命令に置き換えます。
