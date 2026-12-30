@@ -472,6 +472,34 @@ sv_syscall:                     ; only for Linux
         mov eax,-38
         cdq
         ret
+sv_frame:                       ; (info): integer(4) info(9), see os_frame in lib/r_io.f90
+        mov eax,[esp+4]
+        mov ecx,[tbtable]
+        mov [eax+8],ecx
+        mov ecx,[tb_pc]
+        mov [eax+4],ecx
+        jecxz .own
+        mov ecx,[tb_bp]         ; after a crash
+        mov [eax],ecx
+        mov ecx,[tb_sp]
+        mov [eax+20],ecx
+        jmp .stack
+.own:   mov [eax],ebp           ; that of the procedure that calls this one
+        mov [eax+20],esp
+.stack:
+%ifdef WIN32
+        mov ecx,[fs:8]          ; the stack of this thread: StackLimit and StackBase
+        mov [eax+12],ecx
+        mov ecx,[fs:4]
+        mov [eax+16],ecx
+%else
+        mov ecx,[h_mem]         ; behind the bss
+        mov [eax+12],ecx
+        mov ecx,[stacktop]
+        mov [eax+16],ecx
+%endif
+sv_traceback:
+        ret
 sv_command:                     ; (pointer to a string): the command line with the program name
         mov eax,[args]
         or eax,eax

@@ -6,7 +6,7 @@ x86-64、ARM 64ビット（AArch64）、RISC-V 64ビットのLinuxプログラ�
 
 ## 使い方
 
-    enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4 | -wasm] [-o out.exe] [-check] [-O0 | -avx2] [-fast] [-gpu] [-parallel] [-stack kbytes] [-v] file.f90 ... または @一覧 [name.dll | name.so | name.dylib ...]
+    enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4 | -wasm] [-o out.exe] [-check] [-O0 | -avx2] [-fast] [-gpu] [-parallel] [-stack kbytes] [-notraceback] [-v] file.f90 ... または @一覧 [name.dll | name.so | name.dylib ...]
 
 - 指定なしで64ビットWindows用、`-32`で32ビットWindows用、`-dos`でDOS用のEXEを出力。`-linux`で64ビットLinux（x86-64）用の実行ファイルを出力。
   Linux上のコンパイラは、指定なしでLinux用を出力する（Windows用は`-win`）
@@ -24,6 +24,7 @@ x86-64、ARM 64ビット（AArch64）、RISC-V 64ビットのLinuxプログラ�
 - `-gpu`   `do concurrent`をGPUでも計算できるようにする（64ビット版のみ。「GPUで計算する」を参照）
 - `-parallel` `do concurrent`を複数のCPUコアで計算する（64ビット版のみ。「複数のコアで計算する」を参照）
 - `-stack` スタックの大きさ（既定1024KB）
+- `-notraceback` 実行時エラーのときに呼び出しの経過を示すための表を入れない（「実行時エラーの場所」を参照）
 - `-v`     コード・データの大きさと、翻訳にかかった時間も表示
 
 翻訳に成功すると、`samples\solve.exe: 76 lines, 76288 bytes`のように、できたファイルの名前、ソースの行数、大きさを1行表示します。
@@ -44,8 +45,8 @@ Windowsのコマンドプロンプトで、そのまま動きます。EXEには�
     samples\hello
 
 使うDLLは、`bind(c)`で他を指定しなければ`KERNEL32.dll`だけです。署名のない自作形式のEXEなので、ウイルス対策ソフトが
-警告することがあります。ゼロ除算、スタック不足、不正なメモリ参照は、メッセージを出して
-終了コード3で止まります。
+警告することがあります。ゼロ除算、スタック不足、不正なメモリ参照は、メッセージと呼び出しの経過を出して
+終了コード3で止まります（「実行時エラーの場所」を参照）。
 
 ### 大きな配列（64ビット版）
 
@@ -92,6 +93,52 @@ PATHのいずれかに置いてください（Windows 3.1/9xのDOS窓では不�
     mount c C:\enfor
     c:
     samples\dos\hello
+
+## 実行時エラーの場所（traceback）
+
+実行時エラーで止まると、メッセージの後に、そのとき動いていた手続きとその行を、内側から順に標準エラー出力に表示します。
+64ビットのWindows用とLinux用、ARM64用、macOS用、RISC-V 64用、32ビットWindows用、DOS用で表示します。
+
+    Runtime error: subscript 11 out of bounds at line 8
+      inner     tb.f90:8
+      outer     tb.f90:12
+      tb        tb.f90:4
+
+- 対象：`-check`による検査（添字の範囲など）、割付けと解放の誤り、`iostat=`のない入出力の誤り、`error stop`、0での整数の割り算、
+  不正なメモリー参照、スタックあふれ。`stop`と`error stop ..., quiet=.true.`では表示しない
+- 指定なしで表示する。`-notraceback`を付けると表を入れず、メッセージだけになる。正常に動く間の速さと計算のコードは変わらない。
+  表の分だけファイルが大きくなる（コンパイラ自身では、x64で約250KB、3.5%。ARM64、macOS、RISC-V 64では、位置の対応表と、
+  0での割り算の検査ごとの`brk`（`ebreak`）の分が加わって約420KB、5.7%。32ビットWindows用とDOS用では約100KB、2.1%）
+- 行は文の始まりの行。呼び出した側は、呼び出した文の行。その場に展開した手続きも、もとの手続きの名前と行で示す
+- 同じ手続きと行が続くとき（再帰）は1行にまとめて回数を示す。30行を超えるときは、最初の20行と最後の10行だけを示す
+- ファイルの名前にはフォルダーを含めない（実行ファイルにフォルダーの名前を残さないため）
+- 実行時ライブラリの中は示さない。Cの関数から呼ばれた手続き（`bind(c)`の呼び戻し）は、そこまでを示す
+- `-parallel`で別のスレッドが計算している`do concurrent`の中の誤りも、囲む手続きとその呼び出し元まで示す。スレッドは囲む手続きの
+  フレームの写しで動くので、写しの`[rbp]`から主スレッドのスタックへ移ってたどる（`rt\rtx64.asm`の`sv_frame`が、このスレッドと
+  主スレッドのスタックの範囲を返す。Linuxのスレッドの範囲は`rt\par64.asm`の`spawn`が`gs:1478h`と`gs:1480h`に置く）
+- DOS用では、0での割り算、不正なメモリー参照、スタックあふれは前と同じくDPMIのホスト（CWSDPMIなど）に任せるので、
+  表示しない。それ以外の誤り（`-check`の検査、割付け、入出力、`error stop`）は表示する
+- ESP32-P4用とWebAssembly用では、まだ表示しない（メッセージは前と同じ）
+- 表は翻訳の最後に、使われない手続きを除いた後で、データの末尾に置く（`src\m_emit.f90`の`make_table`）。実行時には`lib\r_io.f90`の
+  `rt_traceback`がフレームの鎖（`[rbp]`と`[rbp+8]`）をたどって表を引く。落ちたときは、`rt\linux.asm`と`rt\rtx64.asm`の`crash`が
+  その時点のレジスタを残してから呼ぶ。Windowsでスタックがあふれたときは、データに置いた64KBを代わりのスタックにする
+- ARM64、macOS、RISC-V 64（`-arm64`、`-mac`、`-riscv64`）：x64のコードを翻訳するので、翻訳後のコードの位置はx64の位置と違う。`src\m_arm64.f90`と
+  `src\m_riscv64.f90`が翻訳の途中で「翻訳後の位置とx64の位置」の組を記録し、`src\m_emit.f90`の`make_map`が、行や手続きの変わり目だけを残した
+  対応表にして、翻訳後のコードの末尾に置く（データの後ろはbssなので）。`rt_traceback`は戻り番地を対応表でx64の位置に
+  直してから表を引く。0での割り算の検査は、表があるときだけ検査ごとに`brk`を1つ持つ（どの割り算かを示すため。検査の
+  命令そのものは同じ）。落ちたときは`rt\linux.asm`の`crash`が、ucontextから`pc`、`x29`、`x28`、`x30`（RISC-Vでは`pc`、
+  `x8`、`x18`、`ra`）を残す。対応表を引いた結果は直前の8個を覚えておくので、大きなプログラムの深い再帰でも遅くならない。macOSでは
+  `rt\mac64.s`の`signal`が、それらをLinuxと同じ位置に写して渡す。macOSではプログラムが4 GBより上に移されるので、
+  表の番地に、実行時のずれ（`rt\rtx64.asm`の`sv_frame`が`h_main`の番地から求める）を足して引く
+- 32ビットWindows用とDOS用：表の番地は`rt\rt32.asm`のデータの44番地。`rt\os.asm`の`sv_frame`がフレームとスタックの範囲
+  （Windowsは`fs:[8]`と`fs:[4]`、DOSはbssの末尾から始めのesp）を返す。Windowsで落ちたときは`crash`がCONTEXTから
+  Eip、Ebp、Espを残し、スタックがあふれたときは64KBの代わりのスタックに乗り換えてから127番を呼ぶ
+- 試験：`python3 tests/traceback.py`（`tests/traceback.txt`のプログラムを4通りの指定で動かし、表示を比べる）。
+  `WIN=runpe64`でWindows用も（`tests/runpe64.c`から作る）、`GFORTRAN=1`でgfortranの`-g -fbacktrace`の行とも比べる。
+  `SYSTEMS="-arm64 -mac -riscv64 -32 -dos"`で、ARM64用（qemu-aarch64）、macOS用（qemu-aarch64と`tests/macload.c`、
+  `MACLOAD=`にその場所）、RISC-V 64用（qemu-riscv64）、32ビットWindows用（`tests/runpe.c`、`RUNPE=`）、DOS用
+  （`tests/runhw.c`、`RUNHW=`）も。最後に、3000個の手続きと約3万段の再帰の大きなプログラムを、1回20秒（`BIG_TIME=`）の
+  上限付きで動かす（`BIG=0`で省く）。`-parallel`の試験は、スレッドのない`runpe64`、32ビット、DOSでは省く
 
 ## 自己コンパイル
 
@@ -863,6 +910,7 @@ DOSBoxはx87を倍精度で近似しているので、`mod`、`exp`、`sin`な�
     tests\          gfortranとの照合用プログラム（run_tests.shはLinux用）、s11、s12、s22、s26、s28、s31、s33、s36、s37、s38、s43、s46、s58は自己検査、s59は末尾の期待値と比べる。x108は1回の起動の上限の前後の自己検査（`-gpu-always`）。x109は演算の順序の自己検査（`-gpu-always`、`-fast`なし）。x110は大きい配列の割付けの自己検査（`-gpu-always`）。x111は部分和の自己検査（`-gpu-always -fast`）。x112は計算量の違う繰返しの分け方の自己検査（`-gpu-always`）。x113はNaNと無限大の判定の自己検査（すべての指定で。ドライバが約分したときは`note:`を表示する）。x114は端の値、変数の増分、一定の回数の部分和の自己検査（すべての指定で）。x72はWindowsのAPI（`user32.dll`を指定）、x73はCの呼び出し規約、s15は`import`の行を除いて、s20は`simple`を`pure`に替えてgfortranと照合
     tests\runhw.c   DOS用EXEをLinux上の実CPUで直接動かす検証用ローダ
     tests\runpe.c   同じくWindows用EXEの検証用ローダ（runpe64.cは64ビット用）
+    tests\traceback.txt  実行時エラーの表示の試験（traceback.pyで照合）
 
 64ビット版では、手続きを2回か3回翻訳します。1回目に`m_loop`が、`do`の中で使われる配列要素のうち、添字がループの変数の
 1次式で、ほかの変数と配列の場所・形がループの中で変わらないものを集めます。次からは、番地をループの入口で1度だけ計算し、

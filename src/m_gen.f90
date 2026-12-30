@@ -82,6 +82,12 @@ module m_gen
 
 contains
 
+  subroutine set_line(line)                ! the code that follows belongs to this line (tk_line)
+    integer, intent(in) :: line
+    check_line = line
+    call note_event(EV_LINE, mod(line, LINEBASE), 0)
+  end subroutine set_line
+
   integer function shown(line)             ! the line for run time messages; 0 in the runtime library
     integer, intent(in) :: line
     shown = mod(line, LINEBASE)

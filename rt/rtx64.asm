@@ -80,8 +80,12 @@ STRINGS equ 65536
         pop rbp
 %endmacro
 %endif
-%macro  extend 0
+%macro  extend 0                ; the same instruction in two forms, so that rt/*.bin stay as they were
+%ifdef LINUX
         movsxd rax,eax
+%else
+        cdqe
+%endif
 %endmacro
 %macro  arg 2                   ; register <- the word that argument %2 refers to
         mov %1,[rsp+8*%2]
@@ -234,6 +238,9 @@ closeall:
         ent sv_clock            ; 123
         ent sv_linux
         ent sv_syscall          ; 125
+        ent sv_frame            ; 126
+traceback:
+        ent in_fortran          ; 127 after a crash: where it happened (tb_pc and the others)
 in_fortran:
         int3
 
@@ -252,6 +259,10 @@ rt_start:
         jnz .t
         api GetProcessHeap
         mov [heap],rax
+        mov rax,[gs:8]          ; the stack of the main thread, for the traceback in other threads
+        mov [mainhigh],rax
+        mov rax,[gs:1478h]
+        mov [mainlow],rax
         call ioinit
         mov ecx,1
         mov edx,crash
@@ -282,21 +293,40 @@ crash:  mov rax,[rcx]           ; EXCEPTION_POINTERS*
         mov r10d,m_div
         mov r11d,m_divl
         cmp r9d,0C0000094h
-        je .m
+        je .ours
         cmp r9d,0C0000095h
-        je .m
+        je .ours
         mov r10d,m_stk
         mov r11d,m_stkl
         cmp r9d,0C00000FDh
-        je .m
+        je .ours
         mov r10d,m_acc
         mov r11d,m_accl
         cmp r9d,0C0000005h
-        je .m
+        je .ours
         cmp r9d,0C0000096h
-        je .m
+        je .ours
         xor eax,eax             ; not ours: go on searching
         ret
+.ours:  mov rax,[rcx+8]         ; CONTEXT: for the traceback
+        or rax,rax
+        jz .m
+        mov rdx,[rax+0F8h]      ; Rip
+        mov [tb_pc],rdx
+        mov rdx,[rax+0A0h]      ; Rbp
+        mov [tb_bp],rdx
+        mov rdx,[rax+98h]       ; Rsp
+        mov [tb_sp],rdx
+        cmp r9d,0C00000FDh
+        jne .m
+        mov eax,[tbtable]       ; after a stack overflow on a stack of its own
+        or eax,eax
+        jz .m
+        mov eax,[rax+8]
+        or eax,eax
+        jz .m
+        and rax,-16
+        lea rsp,[rax-8]
 .m:     push r10
         push r11
         call flush
@@ -307,7 +337,10 @@ crash:  mov rax,[rcx]           ; EXCEPTION_POINTERS*
         pop rdx
         mov r9d,nwr
         api WriteFile,0
-        call closeall
+        cmp qword [tb_pc],0
+        je .c
+        call traceback
+.c:     call closeall
         mov eax,3
         mov dword [atend],0     ; nothing with the GPU after a crash
         jmp quit
@@ -422,6 +455,70 @@ sv_syscall:
         mov rax,-38
         ret
 %endif
+sv_frame:                       ; (info): integer(8) info(9), see os_frame in lib/r_io.f90
+        mov rax,[rsp+8]
+%ifdef NATIVE
+%ifdef ARM
+        lea rcx,[h_main]        ; macOS moves the program (src/m_arm64.f90, write_mac): the distance
+        mov edx,401h            ; 401000h, not as an address
+        shl edx,12
+        sub rcx,rdx
+        mov [rax+64],rcx        ; for the addresses in the table
+        mov edx,[tbtable]
+        or edx,edx
+        jz .none
+        add rcx,rdx
+        mov [rax+16],rcx
+        mov rcx,[tb_lr]         ; x30 after a crash
+        mov [rax+48],rcx
+        mov rcx,[tb_pc]
+%else
+        mov ecx,[tbtable]
+        mov [rax+16],rcx
+        mov rcx,[tb_pc]
+%endif
+        mov [rax+8],rcx
+        jrcxz .own
+        mov rcx,[tb_bp]         ; after a crash
+        mov [rax],rcx
+        mov rcx,[tb_sp]
+        mov [rax+40],rcx
+        jmp .stack
+.own:   mov [rax],rbp           ; that of the procedure that calls this one
+        mov [rax+40],rsp
+.stack:
+%ifdef LINUX
+        mov rcx,[stacklow]
+        mov [rax+72],rcx        ; the stack of the main thread
+        mov [rax+24],rcx
+        add rcx,[h_stack]
+        add rcx,131072
+        mov [rax+80],rcx
+        mov [rax+32],rcx
+        mov rcx,[gs:1478h]
+        cmp rcx,[stacklow]
+        je .main
+        mov [rax+24],rcx        ; another thread, see rt/par64.asm (spawn)
+        mov rcx,[gs:1480h]
+        mov [rax+32],rcx
+.main:
+%else
+        mov rcx,[gs:16]         ; the stack of this thread: StackLimit and StackBase
+        mov [rax+24],rcx
+        mov rcx,[gs:8]
+        mov [rax+32],rcx
+        mov rcx,[mainlow]       ; that of the main thread
+        mov [rax+72],rcx
+        mov rcx,[mainhigh]
+        mov [rax+80],rcx
+%endif
+        ret
+%endif
+%ifdef ARM
+.none:
+%endif
+        mov qword [rax+16],0    ; no table here
+        ret
 %ifndef WASM
 has_avx2:                       ; ZF=0: yes, and the system keeps the registers
         xor eax,eax
@@ -1278,7 +1375,7 @@ ar_p    dq 0                    ; 16 string stack pointer, also used by generate
 one     dq 1.0                  ; 24, also used by generated code, like the following
 cexit   dq 0                    ; 32 Linux: address of the word with the address of exit of the C library, or 0
 atend   dd 0                    ; 40 patched with -gpu: procedure that is called at the end of the program
-        dd 0                    ; 44
+tbtable dd 0                    ; 44 patched: the table for the traceback, see src/m_emit.f90 (make_table)
 avx     dd 0                    ; 48 not 0: the program needs AVX2
 bigget  dd 0                    ; 52 patched with -gpu: procedures of lib/f_gpu.f90 for large arrays
 bigfree dd 0                    ; 56
@@ -1408,4 +1505,15 @@ kept    resq 1                  ; bytes in the lists of large blocks
 lists   resq 256                ; free blocks of each class
 action  resq 4
 stat    resb 256
+%endif
+        alignb 8
+tb_pc   resq 1                  ; the place of a crash, for the traceback; 0: none
+tb_bp   resq 1
+tb_sp   resq 1
+%ifndef LINUX
+mainlow resq 1                  ; the stack of the main thread
+mainhigh resq 1
+%endif
+%ifdef ARM
+tb_lr   resq 1                  ; AArch64: x30, RISC-V: ra
 %endif

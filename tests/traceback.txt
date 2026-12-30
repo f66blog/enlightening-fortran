@@ -1,0 +1,406 @@
+!@ deep
+program deep
+  implicit none
+  integer :: a(10)
+  call outer(11)
+contains
+  subroutine inner(k)
+    integer, intent(in) :: k
+    if (k > size(a)) error stop 'too far'
+    a(k) = 1
+  end subroutine inner
+  subroutine middle(k)
+    integer, intent(in) :: k
+    call inner(k)
+  end subroutine middle
+  subroutine outer(k)
+    integer, intent(in) :: k
+    call middle(k)
+    print *, 'back'
+  end subroutine outer
+end program deep
+!> ERROR STOP too far
+!>   inner     deep.f90:8
+!>   middle    deep.f90:13
+!>   outer     deep.f90:17
+!>   deep      deep.f90:4
+!@ bounds -check
+program bounds
+  implicit none
+  integer :: a(10)
+  call outer(11)
+contains
+  subroutine inner(k)
+    integer, intent(in) :: k
+    a(k) = 1
+  end subroutine inner
+  subroutine outer(k)
+    integer, intent(in) :: k
+    call inner(k)
+  end subroutine outer
+end program bounds
+!> Runtime error: subscript 11 out of bounds at line 8
+!>   inner     bounds.f90:8
+!>   outer     bounds.f90:12
+!>   bounds    bounds.f90:4
+!@ recursion
+program recursion
+  implicit none
+  print *, down(1)
+contains
+  recursive integer function down(n) result(r)
+    integer, intent(in) :: n
+    if (n == 1000) then
+      r = n / (n - 1000)
+    else
+      r = down(n + 1) + 1
+    end if
+  end function down
+end program recursion
+!> Runtime error: integer division by zero or overflow
+!>   down       recursion.f90:8
+!>   down       recursion.f90:10  (999 times)
+!>   recursion  recursion.f90:3
+!@ overflow
+program overflow
+  implicit none
+  print *, depth(1)
+contains
+  recursive integer function depth(n) result(r)
+    integer, intent(in) :: n
+    integer :: big(100)
+    big = n
+    r = depth(n + 1) + big(3)
+  end function depth
+end program overflow
+!> Runtime error: stack overflow (see option -stack)
+!>   depth     overflow.f90:5
+!>   depth     overflow.f90:9  (* times)
+!>   overflow  overflow.f90:3
+!@ mutual
+program mutual
+  implicit none
+  print *, ping(0)
+contains
+  recursive integer function ping(n) result(r)
+    integer, intent(in) :: n
+    r = pong(n + 1)
+  end function ping
+  recursive integer function pong(n) result(r)
+    integer, intent(in) :: n
+    if (n > 30) error stop 'deep'
+    r = ping(n) + 1
+  end function pong
+end program mutual
+!> ERROR STOP deep
+!>   pong      mutual.f90:11
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   ... 33 more
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   pong      mutual.f90:12
+!>   ping      mutual.f90:7
+!>   mutual    mutual.f90:3
+!@ inline
+module small
+  implicit none
+contains
+  integer function ratio(a, b)
+    integer, intent(in) :: a, b
+    ratio = a / b
+  end function ratio
+  integer function twice(a, b)
+    integer, intent(in) :: a, b
+    twice = 2 * ratio(a, b)
+  end function twice
+end module small
+program inline
+  use small
+  implicit none
+  integer :: i, s
+  s = 0
+  do i = 3, 0, -1
+    s = s + twice(10, i)
+  end do
+  print *, s
+end program inline
+!> Runtime error: integer division by zero or overflow
+!>   ratio     inline.f90:6
+!>   twice     inline.f90:10
+!>   inline    inline.f90:19
+!@ generic
+module g
+  implicit none
+  interface half
+    module procedure half_i, half_r
+  end interface
+contains
+  integer function half_i(x)
+    integer, intent(in) :: x
+    if (x < 0) error stop 'negative'
+    half_i = x / 2
+  end function half_i
+  real function half_r(x)
+    real, intent(in) :: x
+    half_r = x / 2
+  end function half_r
+  generic subroutine show(x)
+    type(integer, real), intent(in) :: x
+    print *, half(x)
+  end subroutine show
+end module g
+program generic
+  use g
+  implicit none
+  call show(4)
+  call show(4.0)
+  call show(-4)
+end program generic
+!> ERROR STOP negative
+!>   half_i    generic.f90:9
+!>   show      generic.f90:18
+!>   generic   generic.f90:26
+!@ bound
+module shapes
+  implicit none
+  type, abstract :: shape
+  contains
+    procedure(area_if), deferred :: area
+    procedure :: check
+  end type shape
+  abstract interface
+    real function area_if(s)
+      import :: shape
+      class(shape), intent(in) :: s
+    end function area_if
+  end interface
+  type, extends(shape) :: square
+    real :: side = 1
+  contains
+    procedure :: area => square_area
+  end type square
+contains
+  real function square_area(s)
+    class(square), intent(in) :: s
+    if (s%side > 3) error stop 'too large'
+    square_area = s%side**2
+  end function square_area
+  subroutine check(s)
+    class(shape), intent(in) :: s
+    print *, s%area()
+  end subroutine check
+end module shapes
+program bound
+  use shapes
+  implicit none
+  type(square) :: q
+  q%side = 2
+  call q%check()
+  q%side = 5
+  call q%check()
+end program bound
+!> ERROR STOP too large
+!>   square_area  bound.f90:22
+!>   check        bound.f90:27
+!>   bound        bound.f90:37
+!@ internal
+module host
+  implicit none
+contains
+  subroutine outer(n)
+    integer, intent(in) :: n
+    integer :: k
+    k = n
+    call inner()
+  contains
+    subroutine inner()
+      character(len=10) :: s
+      integer :: u
+      open(newunit=u, file='no such file', status='old', action='read')
+      read (u, *) s
+      print *, k, s
+    end subroutine inner
+  end subroutine outer
+end module host
+program internal
+  use host
+  implicit none
+  call outer(3)
+end program internal
+!> Runtime error: file not found, file no such file at line 13
+!>   inner     internal.f90:13
+!>   outer     internal.f90:8
+!>   internal  internal.f90:22
+!@ memory . -O0 -fast
+program memory
+  implicit none
+  integer, pointer :: p(:)
+  p => null()
+  call poke(p)
+contains
+  subroutine poke(q)
+    integer, pointer, intent(inout) :: q(:)
+    q(1) = 5
+    print *, q(1)
+  end subroutine poke
+end program memory
+!> Runtime error: invalid memory access
+!>   poke      memory.f90:9
+!>   memory    memory.f90:5
+!@ assembler . -O0 -fast
+program assembler
+  implicit none
+  character(len=10), pointer :: s
+  s => null()
+  call fill(s)
+contains
+  subroutine fill(t)
+    character(len=10), pointer, intent(inout) :: t
+    character(len=20) :: u
+    u = 'hello'
+    t = u
+    print *, t
+  end subroutine fill
+end program assembler
+!> Runtime error: invalid memory access
+!>   fill       assembler.f90:11
+!>   assembler  assembler.f90:5
+!@ deallocate
+program deallocate
+  implicit none
+  real, allocatable :: x(:)
+  print *, 'start'
+  call free(x)
+contains
+  subroutine free(y)
+    real, allocatable, intent(inout) :: y(:)
+    deallocate (y)
+  end subroutine free
+end program deallocate
+!> Runtime error: variable is not allocated at line 9
+!>   free        deallocate.f90:9
+!>   deallocate  deallocate.f90:5
+!@ quiet
+program quiet
+  implicit none
+  call s()
+contains
+  subroutine s()
+    error stop 3, quiet=.true.
+  end subroutine s
+end program quiet
+!@ stop
+program stop
+  implicit none
+  call s()
+contains
+  subroutine s()
+    stop 'normal end'
+  end subroutine s
+end program stop
+!> STOP normal end
+!@ parts
+!& parts_a
+module parts_a
+  implicit none
+contains
+  subroutine check(x)
+    real, intent(in) :: x
+    if (x < 0) error stop 'below zero'
+  end subroutine check
+end module parts_a
+!& parts_b
+module parts_b
+  use parts_a
+  implicit none
+contains
+  subroutine step(x)
+    real, intent(in) :: x
+    call check(x - 1)
+  end subroutine step
+end module parts_b
+!& parts
+program parts
+  use parts_b
+  implicit none
+  call step(2.0)
+  call step(0.5)
+end program parts
+!> ERROR STOP below zero
+!>   check     parts_a.f90:6
+!>   step      parts_b.f90:7
+!>   parts     parts.f90:5
+!@ pardiv -parallel
+program pardiv
+  implicit none
+  call work(100000)
+contains
+  subroutine work(n)
+    integer, intent(in) :: n
+    integer :: i
+    real :: a(n)
+    integer :: b(n)
+    b = 1
+    b(n/2) = 0
+    do concurrent (i = 1:n)
+      a(i) = real(i) / real(1000 / b(i))
+    end do
+    print *, sum(a)
+  end subroutine work
+end program pardiv
+!> Runtime error: integer division by zero or overflow
+!>   work      pardiv.f90:13
+!>   pardiv    pardiv.f90:3
+!@ parstop -parallel
+module checks
+  implicit none
+contains
+  pure real function scaled(x, k)
+    real, intent(in) :: x
+    integer, intent(in) :: k
+    if (k == 77777) error stop 'bad iteration'
+    scaled = x * k
+  end function scaled
+end module checks
+program parstop
+  use checks
+  implicit none
+  call fill(100000)
+contains
+  subroutine fill(n)
+    integer, intent(in) :: n
+    integer :: i
+    real :: a(n)
+    do concurrent (i = 1:n)
+      a(i) = scaled(2.0, i)
+    end do
+    print *, sum(a)
+  end subroutine fill
+end program parstop
+!> ERROR STOP bad iteration
+!>   scaled    parstop.f90:7
+!>   fill      parstop.f90:21
+!>   parstop   parstop.f90:14

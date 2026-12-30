@@ -134,16 +134,22 @@ thread: mov     sp, x0
         b       restore
 
 // a signal: (number, information, state). The program gets the number and the information as under Linux, and x27, where
-// it has the data of the thread
+// it has the data of the thread; for the traceback x28, x29, x30 and pc where Linux has them in its state
 signal: ldr     x9, [x2, #48]
         ldr     x27, [x9, #(16 + 27 * 8)]
         ldr     x10, [x1, #24]          // the address
         ldr     x12, [x9, #(16 + 32 * 8)]
         cmp     w0, #5                  // SIGTRAP: that of the instruction
         csel    x10, x12, x10, eq
-        sub     sp, sp, #32
+        sub     sp, sp, #480
         str     x10, [sp, #16]
         mov     x1, sp
+        add     x2, sp, #32
+        str     x12, [x2, #440]
+        ldp     x10, x11, [x9, #(16 + 28 * 8)]
+        stp     x10, x11, [x2, #408]
+        ldr     x10, [x9, #(16 + 30 * 8)]
+        str     x10, [x2, #424]
         mov     w11, #7
         cmp     w0, #10                 // SIGBUS
         csel    w0, w11, w0, eq

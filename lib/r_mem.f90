@@ -548,6 +548,7 @@ contains
     call os_message(texts(number)(1:n))
     if (line > 0) call message(' at line ', line)
     call end_line()
+    call os_traceback()
     call stop_with(2)
   end subroutine rt_error
 
@@ -568,6 +569,7 @@ contains
     call message('Runtime error: subscript ', i)
     call message(' out of bounds at line ', line)
     call end_line()
+    call os_traceback()
     call stop_with(2)
   end subroutine rt_bounds
 
@@ -579,6 +581,7 @@ contains
       if (given /= 0) call message('STOP ', code)
       if (given == 0) call os_message('STOP ')
       call end_line()
+      if (error /= 0) call os_traceback()
     end if
     call stop_with(code)
   end subroutine rt_stopi
@@ -591,6 +594,7 @@ contains
     call os_message('STOP ')
     call os_message(s)
     call end_line()
+    if (error /= 0) call os_traceback()
     call stop_with(error)
   end subroutine rt_stops
 

@@ -139,6 +139,8 @@ spawn:  lea     r9, [rdx+r8-65536-32]   ; those 65536 bytes are the stack of the
         mov     [r9], rcx
         lea     rsi, [rdx+1048576]
         mov     [r9+8], rsi             ; end of the stack
+        lea     rsi, [r9+32]
+        mov     [r9+16], rsi            ; its start, for the traceback (gs:1480h)
         lea     rsi, [rdx+r8]
         and     rsi, -16
         mov     edi, 50F00h             ; same memory, files and signals, a thread of this process
@@ -164,6 +166,8 @@ spawn:  push    rdi
         mov     [rsi], rcx
         add     rdx, 1048576
         mov     [rsi+8], rdx            ; end of the stack
+        lea     rdx, [rsi+32]
+        mov     [rsi+16], rdx           ; its start, for the traceback (gs:1480h)
         mov     edi, 50F00h             ; same memory, files and signals, a thread of this process
         xor     edx, edx
         xor     r10d, r10d

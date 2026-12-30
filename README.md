@@ -7,14 +7,14 @@ An essential, turbo-fast subset of modern Fortran. The compiler, `enfor`, is wri
 
 **ブラウザで試せます：<https://f66blog.github.io/enlightening-fortran/>**
 
+**実行ファイルのダウンロード：[Releases](https://github.com/f66blog/enlightening-fortran/releases/latest)**（Windows、macOS、Linux、MS-DOS）
+
 - インストールもサーバーも要りません。その場でWebAssemblyに翻訳して実行し、プログラムやデータがどこかへ送られることはありません
 - 手元のデータファイルを読み、書いたファイルを保存できます。Windows、Linux、macOS、DOS用の実行ファイルも作って保存できます
 - `do concurrent`のループは、WebGPUを使ってGPUで計算できます（Safari 27、Chrome 137、Firefox 153以降。使えないときはCPUで計算します）
 
 *The compiler writes executables for Windows, Linux (x86-64, AArch64, RISC-V), macOS, MS-DOS and WebAssembly directly, without an
 assembler, a linker or a runtime library. The manual is in Japanese; the comments and the error messages are in English.*
-
-**実行ファイルのダウンロード：[Releases](https://github.com/f66blog/enlightening-fortran/releases/latest)**（Windows、macOS、Linux、MS-DOS）
 
 ## 作れるもの
 
@@ -32,6 +32,19 @@ assembler, a linker or a runtime library. The manual is in Japanese; the comment
 - `do concurrent`のループは、複数のコア（`-parallel`）やGPU（`-gpu`）で計算できます
 - 計算結果は、どの対象でも最後の桁まで同じになるように作っています（`-fast`、GPU、32ビットの一部を除く）
 - CのAPIやライブラリは`bind(c)`で呼べます
+- 実行時エラーで止まったときは、呼び出しの経過（traceback）を示します。指定は要らず、正常に動く間の速さも変わりません
+
+### traceback
+
+    Runtime error: stack overflow (see option -stack)
+      f         overflow.f90:4
+      f         overflow.f90:8  (290 times)
+      t         overflow.f90:17
+
+添字の誤り（`-check`）、0での割り算、不正なメモリー参照、スタックあふれ、入出力の誤り、`error stop`で、止まった行と、そこまでの呼び出しを
+内側から順に示します。`do concurrent`を別のコアが計算している最中の誤りでも、それを囲む手続きと呼び出し元まで出ます。
+Windows（64、32ビット）、Linux（x86-64、AArch64、RISC-V）、macOSで使えます。DOSでは、0での割り算などCPUの例外は
+DPMIホストに任せます。ブラウザとESP32-P4では、まだ出ません。
 
 ### GPU（`-gpu`）
 

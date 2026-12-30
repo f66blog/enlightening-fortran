@@ -1171,6 +1171,11 @@ contains
     call reserve()
     retlabel = newlabel()
     if (x64) call start_places(curscope)
+    if (p > 0) then
+      call note_event(EV_PROC, name_number(pr(p)%name, pr(p)%line), mod(pr(p)%line, LINEBASE))
+    else
+      call note_event(EV_PROC, name_number(sc(curscope)%name, tk_line(ip)), mod(tk_line(ip), LINEBASE))
+    end if
     patch = enter_procedure()
     if (p > 0) then
       check_line = pr(p)%line
@@ -1424,6 +1429,7 @@ contains
     home = curscope
     inline_depth = inline_depth + 1
     active(inline_depth) = p
+    call note_event(EV_INLINE, name_number(pr(p)%name, pr(p)%line), mod(pr(p)%line, LINEBASE))
     quiet = .true.
     fresh = 0
     none_scope = 0
@@ -1540,6 +1546,7 @@ contains
     call block()
     call setlabel(retlabel)
     call leave_scope(scope)
+    call note_event(EV_BACK, 0, 0)
     curscope = home
     ip = old_ip
     check_line = old_line
@@ -4776,7 +4783,7 @@ contains
     save_top = ftop
     save_nodes = nnode
     line = tk_line(ip)
-    check_line = line
+    call set_line(line)
     if (tk_type(ip) == T_INT) call fail('statement labels are not supported')
     name = ' '
     if (tk_type(ip) == T_NAME .and. tk_type(ip+1) == T_OP .and. tk_text(ip+1) == ':') then
@@ -6310,7 +6317,7 @@ contains
         lnext = newlabel()
         if (tk_text(ip) == 'else') ip = ip + 1
         ip = ip + 1
-        check_line = tk_line(ip)
+        call set_line(tk_line(ip))
         dead = g%dead .or. g%taken
         call note_statement()              ! functions in the condition belong to it
         n = condition()
@@ -6371,7 +6378,7 @@ contains
       if (e == 'elseif') then
         if (tk_text(ip) == 'else') ip = ip + 1
         ip = ip + 1
-        check_line = tk_line(ip)
+        call set_line(tk_line(ip))
         n = condition()
         if (.not. accept_name('then')) call fail("'then' expected" // found())
       else
@@ -6497,7 +6504,7 @@ contains
     do
       do while (block_end() == ' ')
         call reserve()
-        check_line = tk_line(ip)
+        call set_line(tk_line(ip))
         if (is_assignment()) then
           call masked_assignment(m)
         else
@@ -6517,7 +6524,7 @@ contains
       if (e /= 'elsewhere' .or. last) exit
       if (tk_text(ip) == 'else') ip = ip + 1
       ip = ip + 1
-      check_line = tk_line(ip)
+      call set_line(tk_line(ip))
       if (is_op('(')) then
         call assign_array(mask_node(m), mask_expr(), 0, .false.)
         call assign_array(mask_node(m), mk_logic(N_AND, mask_node(open), mask_node(m)), 0, .false.)
@@ -6651,7 +6658,7 @@ contains
       if (again /= 0) then
         begin = ip
         ip = again
-        check_line = old_line
+        call set_line(old_line)
         n = condition()
         call gen_cond(n, top, .true.)
         ip = begin
@@ -7376,7 +7383,7 @@ contains
     else
       call expect_eos()
       do while (block_end() == ' ')
-        check_line = tk_line(ip)
+        call set_line(tk_line(ip))
         call forall_assignment(h)
         call expect_eos()
       end do

@@ -20,6 +20,12 @@ module m_riscv64
   private
   public :: riscv_module
 
+  ! for the traceback, as in m_arm64: places in the new code (words) and the x64 addresses that they come from; with it,
+  ! every test of a divisor has an ebreak of its own
+  logical, public :: rv_traceback = .false.
+  integer, allocatable, public :: rv_pairs(:,:)
+  integer, public :: nrv_pairs = 0
+
   integer, parameter :: RG(0:15) = [17, 13, 12, 9, 18, 8, 11, 10, 14, 15, 16, 31, 19, 20, 21, 22]
   integer, parameter :: VR(0:15) = [10, 11, 12, 13, 14, 15, 16, 17, 28, 29, 18, 19, 20, 21, 22, 23]
   integer, parameter :: VH(0:15) = [3, 4, 5, 6, 7, 24, 25, 26, 27, 30, -1, -1, -1, -1, -1, -1]       ! upper halves
@@ -43,7 +49,7 @@ module m_riscv64
   integer, allocatable :: jumps(:,:)           ! place, block
   logical, allocatable :: stretched(:)              ! this jump needs the long form
   integer :: njumps = 0
-  integer :: trap_jumps(2000) = 0, ntrap = 0
+  integer :: trap_jumps(2000) = 0, ntrap = 0, trap_at(2000) = 0
   integer(i8), allocatable :: high(:)          ! behind an instruction: the upper half of these registers is needed
   integer(i8), allocatable :: high_in(:)       ! the same at the start of a block
   integer(i8), allocatable :: sx_in(:), zx_in(:), raw_in(:)        ! see below, at the start of the blocks
@@ -1336,6 +1342,7 @@ contains
       call w(b_type(BNE, n, ZR, 8))
       call w(0)
       trap_jumps(ntrap) = nob
+      trap_at(ntrap) = i%at
       n = RG(EAX)
       wd = merge(OP, OPW, sz == 8)
       if (i%op == O_DIV .and. sz == 4) then    ! EDX is the upper half of the dividend
@@ -1707,7 +1714,7 @@ contains
   subroutine translate(f)
     integer, intent(in) :: f
     logical :: done(nbl)
-    integer :: b, k, n, next, first, sorted(nbl), pos(nbl), lowest, before, calls_before, d
+    integer :: b, k, n, next, first, sorted(nbl), pos(nbl), lowest, before, calls_before, d, pairs_before
     logical :: again
     call liveness(f)
     call sort_blocks()
@@ -1729,9 +1736,11 @@ contains
     end do
     before = nob
     calls_before = ncalls
+    pairs_before = nrv_pairs
     do
       nob = before
       ncalls = calls_before
+      nrv_pairs = pairs_before
       call write_function()
       again = .false.
       do k = 1, njumps
@@ -1755,6 +1764,7 @@ contains
       njumps = 0
       ntrap = 0
       first = bl(1)%first
+      call note_place(x(first)%at)
       if (fu(f)%landing == 2) then
         call u_type(AUIPC, TA, 0)              ! t0: behind the next jump
         call i_type(OPI, 0, TA, TA, 16)
@@ -1778,6 +1788,7 @@ contains
         raw = raw_in(b)
         next = following(b)
         do k = bl(b)%first, bl(b)%last
+          call note_place(x(k)%at)
           select case (x(k)%op)
           case (O_JMP)
             if (next /= bl(b)%s1) call jump(bl(b)%s1)
@@ -1806,7 +1817,14 @@ contains
         b = next
         if (b == 0) exit
       end do
-      if (ntrap > 0) then
+      if (ntrap > 0 .and. rv_traceback) then   ! one for each test, so that the traceback knows the place
+        do k = 1, ntrap
+          ob(trap_jumps(k)) = j_type(ZR, 4 * (nob - trap_jumps(k) + 1))
+          call note_place(trap_at(k))
+          call w(int(z'00100073'))
+          call w(int(z'0000DF90'))
+        end do
+      else if (ntrap > 0) then
         do k = 1, ntrap
           ob(trap_jumps(k)) = j_type(ZR, 4 * (nob - trap_jumps(k) + 1))
         end do
@@ -1899,6 +1917,26 @@ contains
 
   ! ---------------------------------------------------------------- the program
   ! see arm_module; pieces: the bytes of rt/riscv64.s
+  subroutine note_place(at)                    ! the next instruction comes from the x64 instruction at at
+    integer, intent(in) :: at
+    integer, allocatable :: t(:,:)
+    if (.not. rv_traceback) return
+    if (nrv_pairs > 0) then
+      if (rv_pairs(1, nrv_pairs) == nob) then  ! the one before has no instructions of its own
+        rv_pairs(2, nrv_pairs) = at
+        return
+      end if
+    end if
+    if (.not. allocated(rv_pairs)) allocate(rv_pairs(2, 65536))
+    if (nrv_pairs == size(rv_pairs, dim=2)) then
+      allocate(t(2, 2 * nrv_pairs))
+      t(:, 1:nrv_pairs) = rv_pairs
+      call move_alloc(t, rv_pairs)
+    end if
+    nrv_pairs = nrv_pairs + 1
+    rv_pairs(:, nrv_pairs) = [nob, at]
+  end subroutine note_place
+
   subroutine riscv_module(code, base, list, from, to, entry_list, places, at, pre, dat, lib_from, lib_to, pieces, par, &
                           code_first, first, b)
     character(len=1), target, intent(inout) :: code(:)

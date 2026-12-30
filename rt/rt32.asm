@@ -35,6 +35,8 @@ h_rseg  dw 0                    ; 26
 h_buf   dd 0                    ; 28
 h_cmd   dd 0                    ; 32 command tail in the segment FS
 h_prog  dd 0                    ; 36 program name
+        dd 0                    ; 40
+tbtable dd 0                    ; 44 patched: the table for the traceback, see src/m_emit.f90 (make_table)
 %endif
         times 64-($-$$) db 0
 %macro  ent 1
@@ -175,6 +177,9 @@ closeall:
         ent sv_clock            ; 123
         ent sv_linux
         ent sv_syscall          ; 125
+        ent sv_frame            ; 126
+traceback:
+        ent sv_traceback        ; 127 rt_traceback in lib/r_io.f90 (nothing with an old library)
 in_fortran:
         int3
 
@@ -207,8 +212,21 @@ exit:   push eax
 quit:   push eax
         api ExitProcess
 crash:  mov eax,[esp+4]         ; EXCEPTION_POINTERS*
+        mov ecx,[eax+4]         ; CONTEXT: Eip, Ebp, Esp for the traceback
+        mov edx,[ecx+0B8h]
+        mov [tb_pc],edx
+        mov edx,[ecx+0B4h]
+        mov [tb_bp],edx
+        mov edx,[ecx+0C4h]
+        mov [tb_sp],edx
         mov eax,[eax]
-        push dword [eax]        ; exception code
+        mov ebx,[eax]           ; exception code
+        cmp ebx,0C00000FDh
+        jne .go
+        mov ecx,[tbtable]       ; after a stack overflow on a stack of its own
+        jecxz .go
+        mov esp,[ecx+8]
+.go:    push ebx
         call flush
         pop ebx
         mov eax,m_div
@@ -224,7 +242,10 @@ crash:  mov eax,[esp+4]         ; EXCEPTION_POINTERS*
         mov eax,m_acc
         mov edx,m_accl
 .m:     call errout
-        call closeall
+        cmp dword [tb_pc],0
+        je .c
+        call traceback
+.c:     call closeall
         push dword 3
         api ExitProcess
 
@@ -245,6 +266,7 @@ rt_start:
         call ioinit
         call getticks
         mov [t0],eax
+        mov [stacktop],esp      ; for the traceback
         call [h_main]
         xor eax,eax
 exit:   push eax
@@ -1126,6 +1148,8 @@ mfree:  lea edi,[eax-8]
 h_main  dd 0                    ; 0  patched: entry of main program
 h_stack dd 0                    ; 4  patched: stack size
 ar_p    dd 0                    ; 8  string stack pointer, also used by generated code
+        times 44-($-$$) db 0
+tbtable dd 0                    ; 44 patched: the table for the traceback, see src/m_emit.f90 (make_table)
         times 64-($-$$) db 0
 RVA     equ -400000h
         dd 0,0,0,dllname+RVA,iat+RVA            ; import descriptor (RVA 1040h)
@@ -1228,6 +1252,9 @@ ar_e    resd 1
 herr    resd 1
 nwr     resd 1
 args    resd 1
+tb_pc   resd 1                  ; the place of a crash, for the traceback; 0: none
+tb_bp   resd 1
+tb_sp   resd 1
         alignb 4
 BSSEND  equ $
 %if BSSEND > 404000h
@@ -1240,6 +1267,10 @@ ar_b    dd 0
 ar_e    dd 0
 t0      dd 0
 args    dd 0
+stacktop dd 0                   ; the end of the stack, for the traceback
+tb_pc   dd 0                    ; always 0: DOS programs have no handler of exceptions
+tb_bp   dd 0
+tb_sp   dd 0
 regs:   times 16 db 0
 r_bx    dd 0
 r_dx    dd 0

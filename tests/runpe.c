@@ -14,6 +14,8 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <time.h>
+#include <sys/syscall.h>
+#include <asm/ldt.h>
 #define API __attribute__((stdcall, force_align_arg_pointer))
 typedef unsigned u32;
 static API u32 GetStdHandle(int n) { return n == -10 ? 0 : n == -11 ? 1 : 2; }
@@ -47,10 +49,14 @@ static API u32 GetProcessHeap(void) { return 77; }
 static API void *HeapAlloc(u32 h, u32 f, u32 n) { if (h != 77) abort(); void *p = malloc(n); if (p) { live++; heapnow += malloc_usable_size(p); if (heapnow > heapmax) heapmax = heapnow; } if (p) memset(p, 0xCC, n); return p; }
 static API u32 HeapFree(u32 h, u32 f, void *p) { if (p) { live--; heapnow -= malloc_usable_size(p); } free(p); return 1; }
 static u32 guard;
+static u32 teb[8];   /* fs: the stack of the thread at 4 (StackBase) and 8 (StackLimit), as in Windows */
 static void trap(int s, siginfo_t *i, void *v) {
   u32 a = (u32)i->si_addr;
   u32 code = s == SIGFPE ? 0xC0000094u : (a - guard < 4096 ? 0xC00000FDu : 0xC0000005u);
-  void *p[2] = { &code, 0 }; filter(p); }
+  static unsigned char context[716];               /* CONTEXT: Ebp, Eip, Esp for the traceback */
+  greg_t *r = ((ucontext_t *)v)->uc_mcontext.gregs;
+  *(u32 *)(context + 0xB4) = r[REG_EBP]; *(u32 *)(context + 0xB8) = r[REG_EIP]; *(u32 *)(context + 0xC4) = r[REG_ESP];
+  void *p[2] = { &code, context }; filter(p); }
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "bad PE: %s\n", #c); exit(95); } } while (0)
 /* the page of Windows with the time (100 ns units since 1601) and the time zone; it stands still here */
 static void shared_page(void) {
@@ -92,9 +98,13 @@ int main(int argc, char **argv) {
     mprotect(m + s[3], (s[2] + 4095) & ~4095u, (s[9] >> 30 & 1) | (s[9] >> 31 ? 2 : 0) | (s[9] >> 29 & 1 ? 4 : 0)); }
   u32 rs = o[18]; unsigned char *st = mmap(0, rs + 4096, 3, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   mprotect(st, 4096, 0); guard = (u32)st;
+  teb[1] = (u32)st + rs + 4096; teb[2] = (u32)st + 4096;
+  struct user_desc d; memset(&d, 0, sizeof d);
+  d.entry_number = 0; d.base_addr = (u32)teb; d.limit = sizeof teb - 1; d.seg_32bit = 1; d.useable = 1;
+  if (syscall(SYS_modify_ldt, 1, &d, sizeof d)) { perror("modify_ldt"); return 93; }
   stack_t ss = { .ss_sp = malloc(65536), .ss_size = 65536 }; sigaltstack(&ss, 0);
   struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = trap; sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
   sigaction(SIGSEGV, &sa, 0); sigaction(SIGFPE, &sa, 0); sigaction(SIGBUS, &sa, 0);
-  __asm__ volatile("mov %0,%%esp\n call *%1\n" :: "r"(st + rs + 4096 - 64), "r"(base + o[4]));
+  __asm__ volatile("mov $7,%%eax\n mov %%ax,%%fs\n mov %0,%%esp\n call *%1\n" :: "r"(st + rs + 4096 - 64), "r"(base + o[4]) : "eax");
   return 0;
 }

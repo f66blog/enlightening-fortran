@@ -134,7 +134,26 @@ quit:   push rax
 .now:   sys SYS_EXIT_GROUP
         int3
 finish: ret
-crash:  getsp rsp               ; edi: number of the signal, rsi: information
+crash:  getsp rsp               ; edi: number of the signal, rsi: information, rdx: state
+%ifdef RISCV
+        mov rax,[rdx+176]       ; ucontext: pc, x8 (rbp), x18 (rsp), ra for the traceback
+        mov [tb_pc],rax
+        mov rax,[rdx+176+64]
+        mov [tb_bp],rax
+        mov rax,[rdx+176+144]
+        mov [tb_sp],rax
+        mov rax,[rdx+176+8]
+        mov [tb_lr],rax
+%else
+        mov rax,[rdx+440]       ; ucontext: pc, x29, x28, x30 for the traceback (rt/mac64.s puts them there, too)
+        mov [tb_pc],rax
+        mov rax,[rdx+416]
+        mov [tb_bp],rax
+        mov rax,[rdx+408]
+        mov [tb_sp],rax
+        mov rax,[rdx+424]
+        mov [tb_lr],rax
+%endif
         mov rax,[rsi+16]        ; the address
         mov rcx,[gs:1478h]      ; the pages below the stack of this thread
         mov rbx,rcx
@@ -175,7 +194,10 @@ message:
         pop rsi
         mov edi,2
         sys SYS_WRITE
-        call closeall
+        cmp qword [tb_pc],0
+        je .c
+        call traceback
+.c:     call closeall
 .again: mov edi,3               ; at once
         sys SYS_EXIT_GROUP
         int3
@@ -281,7 +303,13 @@ signal_stack:                   ; rdi: address of ALTSTACK bytes, for this threa
         sys SYS_SIGALTSTACK
         add rsp,24
         ret
-crash:  mov rax,[rsi+16]        ; the address
+crash:  mov rax,[rdx+168]        ; ucontext: rip, rbp, rsp, for the traceback
+        mov [tb_pc],rax
+        mov rax,[rdx+120]
+        mov [tb_bp],rax
+        mov rax,[rdx+160]
+        mov [tb_sp],rax
+        mov rax,[rsi+16]        ; the address
         mov esi,m_div
         mov edx,m_divl
         cmp edi,8
@@ -305,7 +333,10 @@ crash:  mov rax,[rsi+16]        ; the address
         pop rsi
         mov edi,2
         sys SYS_WRITE
-        call closeall
+        cmp qword [tb_pc],0
+        je .c
+        call traceback
+.c:     call closeall
 .again: mov edi,3               ; at once
         sys SYS_EXIT_GROUP
 %endif

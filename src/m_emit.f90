@@ -1,14 +1,14 @@
 ! m_emit - code/data buffers, labels, fixups, EXE writer, layout of words and descriptors
 module m_emit
-  use m_lex, only: dp, fail, fail_at, srcname_of
+  use m_lex, only: dp, fail, fail_at, srcname_of, source_name, LINEBASE
   use m_blob
   use m_lib
   use m_lib64
   use m_dll, only: find_export, dll_name, find_shared, windows_function, beside, mac_library
   use m_wasm, only: wasm_module
-  use m_arm64, only: arm_module, arm_mac, mac_at, mac_table
+  use m_arm64, only: arm_module, arm_mac, mac_at, mac_table, arm_traceback, tb_pairs, ntb_pairs
   use m_code, only: addr_mac, addr_mark, addr_split, addr_lo, addr_hi
-  use m_riscv64, only: riscv_module
+  use m_riscv64, only: riscv_module, rv_traceback, rv_pairs, nrv_pairs
   use m_riscv32, only: riscv32_module
   implicit none
   private
@@ -41,7 +41,7 @@ module m_emit
     RT_PALLOCATE = 74, RT_PCHECK = 75, RT_ASSOCIATED = 76, RT_EXTENDS = 77, &
     RT_PLONG = 78, RT_RLONG = 79, RT_PCPX = 80, RT_RCPX = 81, RT_LMUL = 82, RT_LDIV = 83, RT_LMODULO = 84, &
     RT_LPOW = 85, RT_LSHIFT = 86, RT_LROUND = 87, RT_HYPOT = 88, RT_POWL8 = 89, &
-    RT_POWL4 = 90, RT_LOGABS = 91, RT_CHARTYPE = 92, RT_ERRTEXT = 122
+    RT_POWL4 = 90, RT_LOGABS = 91, RT_CHARTYPE = 92, RT_ERRTEXT = 122, RT_TRACEBACK = 127
   ! the functions in rt/vmath.asm, which has two entries for each of them: real(8) and real(4)
   integer, parameter, public :: VECTOR_MATH(14) = [RT_EXP, RT_LOG, RT_SIN, RT_COS, RT_TAN, RT_ATAN, RT_TANH, RT_LOG10, &
     RT_POWR, RT_ASIN, RT_ACOS, RT_SINH, RT_COSH, RT_ATAN2]
@@ -49,7 +49,7 @@ module m_emit
   character(len=1), allocatable :: code(:), dat(:)
   integer, public :: ncode = 0, ndata = 0, nbss = 0
   type :: code_state                            ! to translate a procedure again
-    integer :: ncode = 0, nfix = 0, nlab = 0, ndata = 0, nbss = 0
+    integer :: ncode = 0, nfix = 0, nlab = 0, ndata = 0, nbss = 0, nev = 0
   end type code_state
   integer, allocatable :: fix(:,:)              ! position, kind, label
   integer :: nfix = 0
@@ -72,7 +72,7 @@ module m_emit
   logical, public :: target_mac = .false.       ! macOS (Apple silicon): AArch64 code in a signed Mach-O; then target_arm is set, too
   logical, public :: needs_avx2 = .false.       ! the program contains such instructions
   logical, public :: fused_products = .false.   ! rt/mat.asm may round a*b + c once
-  integer, parameter :: BY_ASSEMBLER(4) = [40, 108, 109, 110]     ! entries used in rt\*.asm: errors, start, end
+  integer, parameter :: BY_ASSEMBLER(5) = [40, 108, 109, 110, 127]        ! entries used in rt\*.asm: errors, start, end
   integer, parameter :: WIN_BASE = 4194304       ! address of a Windows program
   integer, parameter :: WIN_DATA = 3072          ! data part in front of the Windows runtime code
   logical, public :: library = .false.          ! translate the runtime library itself
@@ -89,6 +89,16 @@ module m_emit
   logical :: own_code = .false.                          ! what is translated now belongs to the program, not to the library
   integer :: assembler_at = -1                           ! label where the code of rt/vmath.asm or rt/mat.asm starts
   integer, public :: rtlen = 0                           ! size of the runtime code of the current target
+
+  ! Traceback: the translation notes where the code of a statement, a procedure or a procedure translated in place
+  ! begins, and where the latter ends. make_table writes this into the data of the program, see r_os in lib/r_io.f90
+  integer, parameter, public :: EV_LINE = 1, EV_PROC = 2, EV_INLINE = 3, EV_BACK = 4, EV_NONE = 5
+  logical, public :: traceback = .true.                  ! the program gets the table (not -notraceback)
+  integer, allocatable :: ev(:,:)                        ! position in the code, kind, name and line or line
+  integer :: nev = 0
+  character(len=63), allocatable :: tb_name(:)           ! names of the procedures in the table, with the number of the file
+  integer, allocatable :: tb_file(:)
+  integer :: ntbname = 0, table_at = -1, spare_at = -1  ! places of the table in the data and of a stack for crashes in the bss
 
   ! functions in DLLs: names and the lines that declare them
   character(len=128), allocatable :: imp_name(:)
@@ -115,6 +125,7 @@ module m_emit
   public :: code_state, save_state, restore_state, list_loops
   public :: own_code, busy_at, write_library, add_entry, new_block, use_x64, strings_at
   public :: desc_size, lb_at, ext_at, stride_at, type_at
+  public :: note_event, name_number
 
   integer, public :: label_place = -1              ! position of the last label
 
@@ -196,6 +207,7 @@ contains
 
   subroutine new_block()                             ! the code that follows belongs to a new procedure
     call add_block(ncode)
+    call note_event(EV_NONE, 0, 0)
   end subroutine new_block
 
   subroutine add_block(pos)
@@ -608,6 +620,7 @@ contains
     used = .false.
     entry_block = 0
     do i = 1, nentry
+      if (en_num(i) == RT_TRACEBACK .and. .not. traceback) cycle        ! see connect_entries
       entry_block(en_num(i)) = block_of(en_pos(i))
       if (any(en_num(i) == BY_ASSEMBLER)) used(block_of(en_pos(i))) = .true.
     end do
@@ -689,6 +702,14 @@ contains
       fix(:, n) = [fix(1, i) - k, fix(2, i), fix(3, i)]
     end do
     nfix = n
+    n = 0
+    do i = 1, nev
+      k = moved(block_of(ev(1, i)))
+      if (k < 0) cycle
+      n = n + 1
+      ev(:, n) = [ev(1, i) - k, ev(2:4, i)]
+    end do
+    nev = n
     ncode = p
   end subroutine remove_unused
 
@@ -718,6 +739,7 @@ contains
       p = 64 + 5 * en_num(i)
       call put4(b, first + p + 1, rtlen + en_pos(i) - (p + 5))
     end do
+    if (.not. traceback) b(first + 64 + 5 * RT_TRACEBACK + 1) = achar(195)       ! ret: without a table there is nothing to do
   end subroutine connect_entries
 
   ! writes the module m_lib
@@ -916,7 +938,7 @@ contains
 
   subroutine save_state(s)
     type(code_state), intent(out) :: s
-    s = code_state(ncode, nfix, nlab, ndata, nbss)
+    s = code_state(ncode, nfix, nlab, ndata, nbss, nev)
   end subroutine save_state
 
   ! back to the state s; keep_data: only the code is taken back
@@ -938,6 +960,7 @@ contains
     nfix = n
     ncode = s%ncode
     nlab = s%nlab
+    nev = min(nev, s%nev)
     label_place = ncode
   end subroutine restore_state
 
@@ -1092,6 +1115,7 @@ contains
     call attach_products()
     call remove_unused(mainlab)
     call attach_imports()
+    if (traceback) call make_table()
     if (target_dos) then
       call write_dos(fname, mainlab)
     else if (target_app) then
@@ -1110,6 +1134,259 @@ contains
       call write_win(fname, mainlab)
     end if
   end subroutine write_exe
+
+  ! ---------------------------------------------------------------- traceback
+  subroutine note_event(kind, a, b)                  ! at the present place in the code
+    integer, intent(in) :: kind, a, b
+    integer, allocatable :: t(:,:)
+    if (.not. traceback .or. library) return
+    if (kind /= EV_NONE .and. .not. own_code) return
+    if (.not. allocated(ev)) allocate(ev(4, 4096))
+    if (nev == size(ev, dim=2)) then
+      allocate(t(4, 2*nev))
+      t(:, 1:nev) = ev
+      call move_alloc(t, ev)
+    end if
+    nev = nev + 1
+    ev(:, nev) = [ncode, kind, a, b]
+  end subroutine note_event
+
+  integer function name_number(name, line) result(k) ! of a procedure that is defined in the file of line
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: line
+    character(len=63), allocatable :: t(:)
+    integer, allocatable :: u(:)
+    if (.not. allocated(tb_name)) allocate(tb_name(256), tb_file(256))
+    do k = 1, ntbname
+      if (tb_name(k) == name .and. tb_file(k) == line / LINEBASE) return
+    end do
+    if (ntbname == size(tb_name)) then
+      allocate(t(2 * ntbname), u(2 * ntbname))
+      t(1:ntbname) = tb_name
+      u(1:ntbname) = tb_file
+      call move_alloc(t, tb_name)
+      call move_alloc(u, tb_file)
+    end if
+    ntbname = ntbname + 1
+    k = ntbname
+    tb_name(k) = name
+    tb_file(k) = line / LINEBASE
+  end function name_number
+
+  ! The table in the data: 12 words, then the names of the files and of the procedures, then the events.
+  ! Words: address of the code (that of the library first), its size, the end of a stack for crashes or 0, number of files,
+  ! number of procedures, places of the names of the procedures, of the events and of their end (from the start of the table);
+  ! for the code of another processor (see make_map): the place of the map from the start of the code, its size, the processor
+  ! (1 AArch64, 2 RISC-V; 0 x86-64, no map), 0.
+  ! File: length, characters (without folders). Procedure: length, characters, number of its file (from 0).
+  ! Event: two bytes for a line, d < 240 bytes further, line + l - 128; or 240, d, line difference (zigzag): a line;
+  ! 241, d, procedure, line: the start of a procedure; 242, d, procedure, line: the start of a procedure translated in place;
+  ! 243, d: its end, back to the line before; 244, d: code without a procedure. d and the numbers as in LEB128
+  subroutine make_table()
+    integer, parameter :: DEPTH = 16                 ! the same in lib/r_io.f90
+    integer, allocatable :: number(:), file_number(:)
+    integer :: stack(DEPTH), i, k, n, d, l, pos, line, top, nfile, nname, files_at, names_at, events_at
+    character(len=256) :: f
+    if (nev == 0) return
+    allocate(number(ntbname), file_number(0:LINEBASE / 1000))
+    number = -1
+    file_number = -1
+    nname = 0
+    nfile = 0
+    do i = 1, nev                                    ! the names that are needed, in their order
+      if (ev(2, i) /= EV_PROC .and. ev(2, i) /= EV_INLINE) cycle
+      k = ev(3, i)
+      if (number(k) >= 0) cycle
+      number(k) = nname
+      nname = nname + 1
+      if (file_number(tb_file(k)) < 0) then
+        file_number(tb_file(k)) = nfile
+        nfile = nfile + 1
+      end if
+    end do
+    call data_align(8)
+    table_at = ndata
+    do i = 1, 12
+      call data_int(0)
+    end do
+    files_at = ndata
+    do n = 0, nfile - 1
+      do k = 0, ubound(file_number, dim=1)
+        if (file_number(k) /= n) cycle
+        f = source_name(k * LINEBASE)
+        l = max(index(f, '/', back=.true.), index(f, achar(92), back=.true.), index(f, ':', back=.true.))
+        f = f(l+1:)                                  ! no folders in the program
+        call text(trim(f))
+      end do
+    end do
+    names_at = ndata
+    do n = 0, nname - 1
+      do k = 1, ntbname
+        if (number(k) /= n) cycle
+        call text(trim(tb_name(k)))
+        call data_byte(achar(file_number(tb_file(k))))
+      end do
+    end do
+    events_at = ndata
+    pos = 0
+    line = 0
+    top = 0
+    do i = 1, nev
+      d = ev(1, i) - pos
+      if (d < 0) error stop 'internal error: order of the lines'
+      select case (ev(2, i))
+      case (EV_LINE)
+        if (ev(3, i) == line) cycle
+        l = ev(3, i) - line
+        if (d < 240 .and. abs(l) <= 127 .and. l /= -128) then
+          call data_byte(achar(d))
+          call data_byte(achar(l + 128))
+        else
+          call data_byte(achar(240))
+          call varint(d)
+          call varint(merge(2 * l, -2 * l - 1, l >= 0))
+        end if
+        line = ev(3, i)
+      case (EV_PROC, EV_INLINE)
+        call data_byte(achar(239 + ev(2, i)))
+        call varint(d)
+        call varint(number(ev(3, i)))
+        call varint(ev(4, i))
+        if (ev(2, i) == EV_PROC) then
+          top = 0
+        else
+          top = top + 1
+          if (top <= DEPTH) stack(top) = line
+        end if
+        line = ev(4, i)
+      case (EV_BACK)
+        call data_byte(achar(243))
+        call varint(d)
+        if (top > 0) then
+          if (top <= DEPTH) line = stack(top)
+          top = top - 1
+        end if
+      case (EV_NONE)
+        call data_byte(achar(244))
+        call varint(d)
+        top = 0
+        line = 0
+      end select
+      pos = ev(1, i)
+    end do
+    call put4(dat, table_at + 4, ncode)
+    call put4(dat, table_at + 12, nfile)
+    call put4(dat, table_at + 16, nname)
+    call put4(dat, table_at + 20, names_at - table_at)
+    call put4(dat, table_at + 24, events_at - table_at)
+    call put4(dat, table_at + 28, ndata - table_at)
+    if (.not. target_linux .and. .not. target_dos) spare_at = bss_alloc(65536)  ! Windows: the stack after a stack overflow
+  contains
+    subroutine text(t)
+      character(len=*), intent(in) :: t
+      integer :: j
+      call data_byte(achar(min(len(t), 255)))
+      do j = 1, min(len(t), 255)
+        call data_byte(t(j:j))
+      end do
+    end subroutine text
+    subroutine varint(v)
+      integer, intent(in) :: v
+      integer :: u
+      u = v
+      do while (u >= 128)
+        call data_byte(achar(iand(u, 127) + 128))
+        u = ishft(u, -7)
+      end do
+      call data_byte(achar(u))
+    end subroutine varint
+  end subroutine make_table
+
+  ! The code of another processor (m_arm64, m_riscv64) has other places than the x64 code of the table. Behind it is a map:
+  ! for every place in the new code (words of 4 bytes) where another line or procedure begins, the x64 place (from the start of
+  ! the library) + 1, or 0 for code that is not in the table; as differences: d words further (LEB128), the change of the
+  ! number (zigzag). arm: the code, which gets the map; d: the data with the table; first: the address of the code; xbase: that of
+  ! the x64 code of the library
+  subroutine make_map(arm, d, first, xbase, cpu, pairs, npairs)
+    character(len=1), allocatable, intent(inout) :: arm(:)
+    character(len=1), intent(inout) :: d(:)
+    integer, intent(in) :: first, xbase, cpu, pairs(:,:), npairs
+    character(len=1), allocatable :: m(:), t(:)
+    integer :: i, nm, o, key, last_key, v, last_v, last_w, lo, hi, mid, n0
+    if (table_at < 0) return
+    allocate(m(65536))
+    nm = 0
+    last_key = -2
+    last_v = 0
+    last_w = 0
+    do i = 1, npairs
+      o = pairs(2, i) - xbase
+      if (o < 0 .or. o >= ncode) then
+        key = -1
+        v = 0
+      else
+        lo = 0                                       ! the last event at or before o
+        hi = nev
+        do while (lo < hi)
+          mid = (lo + hi + 1) / 2
+          if (ev(1, mid) <= o) then
+            lo = mid
+          else
+            hi = mid - 1
+          end if
+        end do
+        key = lo
+        v = o + 1
+      end if
+      if (key == last_key) cycle
+      call varint(pairs(1, i) - last_w)
+      call varint(merge(2 * (v - last_v), -2 * (v - last_v) - 1, v >= last_v))
+      last_key = key
+      last_v = v
+      last_w = pairs(1, i)
+    end do
+    n0 = size(arm)
+    allocate(t(n0 + roundup(nm, 4)))
+    t = achar(0)
+    t(1:n0) = arm
+    t(n0+1:n0+nm) = m(1:nm)
+    call move_alloc(t, arm)
+    call put4(d, table_at, first)
+    call put4(d, table_at + 4, n0)
+    call put4(d, table_at + 32, n0)
+    call put4(d, table_at + 36, nm)
+    call put4(d, table_at + 40, cpu)
+  contains
+    subroutine varint(value)
+      integer, intent(in) :: value
+      integer :: u
+      u = value
+      do
+        if (nm + 1 > size(m)) then
+          allocate(t(2 * size(m)))
+          t(1:nm) = m(1:nm)
+          call move_alloc(t, m)
+        end if
+        nm = nm + 1
+        if (u < 128) then
+          m(nm) = achar(u)
+          exit
+        end if
+        m(nm) = achar(iand(u, 127) + 128)
+        u = ishft(u, -7)
+      end do
+    end subroutine varint
+  end subroutine make_map
+
+  ! the runtime library finds the table in its data at 44; the address of the code and the stack for crashes are in the table
+  subroutine tell_table(rt, first, dbase, bbase)
+    character(len=1), intent(inout) :: rt(:)
+    integer, intent(in) :: first, dbase, bbase
+    if (table_at < 0) return
+    call put4(rt, 44, dbase + table_at)
+    call put4(dat, table_at, first)
+    if (spare_at >= 0) call put4(dat, table_at + 8, bbase + spare_at + 65536 - 64)
+  end subroutine tell_table
 
   subroutine write_file(fname, b)
     character(len=*), intent(in) :: fname
@@ -1231,6 +1508,7 @@ contains
     if (.not. x64) call unhex(rtw_hex, rtw_size, rt, 0)
     call connect_entries(rt, WIN_DATA)
     call tell_runtime(rt, BASE + RVA_TEXT + rtlen, mainlab)
+    call tell_table(rt, BASE + RVA_TEXT + rtlen, BASE + rva_data, BASE + rva_data + roundup(ndata, 16))
     b(RAW_ID+1:RAW_ID+size(rt)) = rt
     b(RAW_ID+size(rt)+1:RAW_ID+size(rt)+ncode) = code(1:ncode)
     b(posdata+1:posdata+ndata) = dat(1:ndata)
@@ -1274,6 +1552,7 @@ contains
     call unhex(rtl_hex, rtl_size, rt, 0)
     call connect_entries(rt, WIN_DATA)
     call tell_runtime(rt, TEXT + rtlen, mainlab)
+    call tell_table(rt, TEXT + rtlen, data_first, data_first + roundup(ndata, 16))
     if (dy%nsym > 0) then
       call complete_shared(data_first)
       call put4(rt, 32, data_first + dy%words + 8 * dy%nsym - 8)             ! exit of the C library
@@ -1662,6 +1941,7 @@ contains
     end if
     call connect_entries(rt, WIN_DATA)
     call tell_runtime(rt, TEXT + rtlen, mainlab)
+    call tell_table(rt, 0, data_first, data_first + roundup(ndata, 16))
     if (dy%nsym > 0) then
       call complete_shared(data_first)
       call put4(rt, 32, data_first + dy%words + 8 * dy%nsym - 8)             ! exit of the C library
@@ -1683,13 +1963,19 @@ contains
     if (last > 2000000000_i8) call fail('the static variables are too large together; use allocatable')
     code_first = int(last)
     if (target_riscv) then
+      rv_traceback = table_at >= 0
+      nrv_pairs = 0
       call riscv_module(c, TEXT, list, TEXT + rtlen, TEXT + rtlen + n, TEXT + rtlen + en_pos(1:nentry), PLACES, addresses, &
                         rt(1:WIN_DATA), d, data_first + dy%words, data_first + dy%words + 8 * dy%nsym, pieces, i, &
                         code_first, first, arm)
+      if (rv_traceback) call make_map(arm, d, code_first, TEXT + rtlen, 2, rv_pairs, nrv_pairs)
     else
+      arm_traceback = table_at >= 0
+      ntb_pairs = 0
       call arm_module(c, TEXT, list, TEXT + rtlen, TEXT + rtlen + n, TEXT + rtlen + en_pos(1:nentry), PLACES, addresses, &
                       rt(1:WIN_DATA), d, data_first + dy%words, data_first + dy%words + 8 * dy%nsym, pieces, i, &
                       code_first, first, arm)
+      if (arm_traceback) call make_map(arm, d, code_first, TEXT + rtlen, 1, tb_pairs, ntb_pairs)
     end if
     allocate(b(at_code + size(arm)))
     b = achar(0)
@@ -1791,6 +2077,7 @@ contains
     call unhex(mac_hex, mac_size, pieces, 4 * mac_at)
     call connect_entries(rt, WIN_DATA)
     call tell_runtime(rt, TEXT + rtlen, mainlab)
+    call tell_table(rt, 0, data_first, data_first + roundup(ndata, 16))
     c(1:rtlen) = rt(WIN_DATA+1:)
     c(rtlen+1:ntext) = code(1:ncode)
     d = achar(0)
@@ -1802,9 +2089,12 @@ contains
     if (assembler_at >= 0) n = lab(assembler_at)
     i = 0
     if (par_label /= 0) i = TEXT + rtlen + lab(par_label)
+    arm_traceback = table_at >= 0
+    ntb_pairs = 0
     call arm_module(c, TEXT, list, TEXT + rtlen, TEXT + rtlen + n, TEXT + rtlen + en_pos(1:nentry), PLACES, addresses, &
                     rt(1:WIN_DATA), d, data_first + dy%words, data_first + dy%words + 8 * dy%nsym, pieces, i, &
                     code_first, first, arm)
+    if (arm_traceback) call make_map(arm, d, code_first, TEXT + rtlen, 1, tb_pairs, ntb_pairs)   ! addresses before the shift
     ! --- one __DATA segment [WIN_BASE, text32) holds the runtime data and the program's data (the gap for the
     !     notional x64 code is zero); __TEXT [text32, ...) holds the header and the code. dyld wants no gaps between
     !     segments, so they are made contiguous in the address space.
@@ -1922,6 +2212,10 @@ contains
     call put4(b, head + 8, rt_size + lab(mainlab))
     call put4(b, head + 12, img)
     call put4(b, head + 16, bbase + nbss)
+    if (table_at >= 0) then                          ! the table for the traceback, see tell_table
+      call put4(b, head + 44, dbase + table_at)
+      call put4(dat, table_at, rt_size)
+    end if
     b(head+rt_size+1:head+rt_size+ncode) = code(1:ncode)
     b(head+dbase+1:head+dbase+ndata) = dat(1:ndata)
     call write_file(fname, b)

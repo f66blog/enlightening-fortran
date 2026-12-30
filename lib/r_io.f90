@@ -83,6 +83,13 @@ module r_os
       integer(wp), intent(in) :: a
       integer, intent(in) :: n
     end subroutine words_at
+    subroutine os_frame(info)              ! frame pointer, place of a crash or 0, table, stack from, to, stack pointer,
+      import :: wp                         ! x30 or ra after a crash (AArch64, RISC-V), 0, the shift of the code (macOS),
+                                           ! the stack of the main thread from, to
+      integer(wp), intent(inout) :: info(11)
+    end subroutine os_frame
+    subroutine os_traceback()              ! rt_traceback; nothing in 32-bit programs
+    end subroutine os_traceback
   end interface
 contains
   subroutine os_message(s)                 ! to standard error
@@ -90,6 +97,405 @@ contains
     integer :: n
     n = os_write(os_standard(2), s)
   end subroutine os_message
+
+  ! ---------------------------------------------------------------- traceback
+  ! After an error: the procedures that were active, with the lines, from the table that src/m_emit.f90 (make_table)
+  ! puts into the program. Every procedure has a frame: [bp] is the frame of the caller, [bp+8] the return address.
+  ! Neither allocate nor formatted output: it also works after a crash, with little stack (rt/rtx64.asm, crash)
+  subroutine rt_traceback()
+    integer(wp) :: info(11)
+    integer :: total, width
+    info = 0
+    call os_frame(info)
+    if (info(3) == 0) return               ! no table
+    total = 0
+    width = 8
+    call tb_walk(info, .false., total, width)
+    call tb_walk(info, .true., total, width)
+  end subroutine rt_traceback
+
+  ! once to count the lines and to find the width of the names, once to show them
+  subroutine tb_walk(info, show, total, width)
+    integer(wp), intent(in) :: info(11)
+    logical, intent(in) :: show
+    integer, intent(inout) :: total, width
+    integer, parameter :: DEPTH = 16, CACHE = 8, FIRST = 20, LAST = 10
+    character(len=:), pointer :: t, c, m
+    integer(wp), pointer :: w(:)
+    integer(wp) :: bp, next, pc, base, size, low, high, sp, v, o
+    integer :: saves(2), insn
+    integer, parameter :: SAVES_RISCV(2) = [1650723, 8990755]   ! sd ra,0(s2); sd s0,0(s2): 193023h, 893023h
+    integer :: shown, last_name, last_line, count, frames, slot, rp, cpu, nm
+    logical :: other
+    integer :: keys(CACHE), ns(CACHE), names(DEPTH+1, CACHE), lines(DEPTH+1, CACHE), pslot
+    integer(wp) :: pkeys(CACHE), pvalues(CACHE)        ! the last places found in the map (recursion)
+    call text_at(t, info(3), 48_wp)
+    call text_at(t, info(3), int(word4(29), kind=wp))
+    base = word4(1) + info(9)
+    size = word4(5)
+    cpu = word4(41)                        ! 0: x86-64; else the code is translated, and a map leads to the places of x86-64
+    nm = word4(37)
+    if (cpu /= 0) call text_at(m, base + word4(33), int(nm, kind=wp))
+    saves = [-132149346, -132149347]     ! the first two instructions of a procedure: F81F8F9Eh, F81F8F9Dh
+    if (cpu == 2) saves = [SAVES_RISCV(1), SAVES_RISCV(2)]
+    low = info(4)
+    high = info(5)
+    if ((info(6) < low .or. info(6) > high) .and. info(6) >= info(10) .and. info(6) <= info(11)) then   ! in that of main
+      low = info(10)
+      high = info(11)
+    end if
+    other = low /= info(10) .and. info(11) > info(10)    ! another thread: its frames end in a copy of a frame (-parallel)
+    keys = -1
+    slot = 0
+    pkeys = -1
+    pvalues = -1
+    pslot = 0
+    shown = 0
+    last_name = -1
+    last_line = 0
+    count = 0
+    bp = info(1)
+    pc = info(2)
+    sp = info(6)
+    if (pc /= 0 .and. cpu /= 0) then       ! translated code
+      o = place(pc, 0_wp)
+      if (o >= 0) then
+        call frame(o)
+        call text_at(c, pc, 4_wp)
+        insn = code_word(c)
+        if (insn == saves(1)) then            ! str x30,[x28,#-8]!: the return address is still in x30 (ra)
+          call frame(place(info(7), 1_wp))
+        else if (insn == saves(2) .and. on_stack(sp)) then  ! str x29,[x28,#-8]!: the frame is not there yet
+          call words_at(w, sp, 2)
+          call frame(place(w(merge(2, 1, cpu == 2)), 1_wp))  ! RISC-V: sp is lower by 8 already
+        end if
+      else if (place(info(7), 1_wp) >= 0) then   ! in a piece of the translator, which was called with bl
+        call frame(place(info(7), 1_wp))
+      else if (on_stack(sp) .and. on_stack(bp)) then  ! in the part in assembly language
+        v = sp
+        do while (v < bp .and. v < sp + 4096)
+          call words_at(w, v, 1)
+          if (place(w(1), 1_wp) >= 0) then
+            call text_at(c, w(1) - 4, 4_wp)
+            if (is_call(code_word(c))) then
+              call frame(place(w(1), 1_wp))
+              exit
+            end if
+          end if
+          v = v + 8
+        end do
+      end if
+    else if (pc /= 0) then                 ! a crash: first the place itself
+      if (pc >= base .and. pc < base + size) then
+        call text_at(c, pc, 1_wp)
+        call frame(pc - base)
+        if (iachar(c(1:1)) == 85 .and. on_stack(sp)) then    ! push rbp: the frame is not there yet
+          call words_at(w, sp, 1)
+          if (w(1) >= base .and. w(1) < base + size) call frame(w(1) - base - 1)
+        end if
+      else if (on_stack(sp) .and. on_stack(bp)) then  ! in the part in assembly language: the call of it is on the stack
+        v = sp
+        do while (v < bp .and. v < sp + 4096)
+          call words_at(w, v, 1)
+          if (w(1) >= base + 5 .and. w(1) < base + size) then
+            call text_at(c, w(1) - 5, 1_wp)
+            if (iachar(c(1:1)) == 232) then       ! call
+              call frame(w(1) - base - 1)
+              exit
+            end if
+          end if
+          v = v + 8
+        end do
+      end if
+    end if
+    frames = 0
+    do while (on_stack(bp) .and. frames < 100000000)
+      call words_at(w, bp, 2)
+      next = w(1)
+      v = w(2)
+      if (v <= base .or. v > base + size) exit       ! back in the start of the program, or in a C function
+      if (cpu /= 0) then
+        o = place(v, 1_wp)
+        if (o < 0) exit
+        call frame(o)
+      else
+        call frame(v - base - 1)
+      end if
+      if (.not. on_stack(next) .and. other) then         ! from the copy of a frame (-parallel) back to the main thread
+        if (next >= info(10) .and. next <= info(11) - 16 .and. iand(next, int(wp - 1, kind=wp)) == 0) then
+          low = info(10)
+          high = info(11)
+          other = .false.
+          bp = next
+          frames = frames + 1
+          cycle
+        end if
+      end if
+      if (next <= bp) exit
+      bp = next
+      frames = frames + 1
+    end do
+    call done()
+    if (.not. show) total = shown
+  contains
+    integer(wp) function place(a, back) result(r)    ! translated code: the place in the x86-64 code, or -1
+      integer(wp), intent(in) :: a, back             ! back: 1 for a return address
+      integer :: at, here, j
+      integer(wp) :: value
+      r = -1
+      if (a - back < base .or. a - back >= base + size) return
+      do j = 1, CACHE
+        if (pkeys(j) == a - back) then
+          r = pvalues(j)
+          return
+        end if
+      end do
+      at = int((a - back - base) / 4)
+      rp = 1
+      here = 0
+      value = 0
+      do while (rp <= nm)
+        here = here + map_varint()
+        if (here > at) exit
+        r = map_varint()
+        value = value + merge(r / 2, -(r + 1) / 2, mod(r, 2_wp) == 0)
+      end do
+      r = value - 1
+      pslot = mod(pslot, CACHE) + 1
+      pkeys(pslot) = a - back
+      pvalues(pslot) = r
+    end function place
+
+    integer function map_varint()          ! in the map at rp
+      integer :: s, x
+      map_varint = 0
+      s = 0
+      do while (rp <= nm)
+        x = iachar(m(rp:rp))
+        rp = rp + 1
+        map_varint = ior(map_varint, ishft(iand(x, 127), s))
+        if (x < 128) exit
+        s = s + 7
+      end do
+    end function map_varint
+
+    integer function code_word(s)          ! an instruction of 4 bytes
+      character(len=*), intent(in) :: s
+      integer :: j
+      code_word = 0
+      do j = 4, 1, -1
+        code_word = ior(ishft(code_word, 8), iachar(s(j:j)))
+      end do
+    end function code_word
+
+    logical function is_call(i)            ! does a call end at the instruction i?
+      integer, intent(in) :: i
+      if (cpu == 1) then                   ! bl, blr: FC000000h 94000000h, FFFFFC1Fh D63F0000h
+        is_call = iand(i, -67108864) == -1811939328 .or. iand(i, -993) == -700514304
+      else                                 ! jal, jalr with ra
+        is_call = iand(i, 4095) == 239 .or. iand(i, 28799) == 231
+      end if
+    end function is_call
+
+    logical function on_stack(a)
+      integer(wp), intent(in) :: a
+      on_stack = a >= low .and. a <= high - 16 .and. iand(a, int(wp - 1, kind=wp)) == 0      ! 4 or 8
+    end function on_stack
+
+    integer function word4(k)              ! the k-th byte begins an integer(4) of the table
+      integer, intent(in) :: k
+      integer :: j
+      word4 = 0
+      do j = 3, 0, -1
+        word4 = ior(ishft(word4, 8), iachar(t(k+j:k+j)))
+      end do
+    end function word4
+
+    subroutine frame(at)                   ! the lines for a place in the code, the innermost first
+      integer(wp), intent(in) :: at
+      integer :: e, j
+      if (at < 0) return
+      e = 0
+      do j = 1, CACHE
+        if (keys(j) == at) e = j
+      end do
+      if (e == 0) then
+        slot = mod(slot, CACHE) + 1
+        e = slot
+        keys(e) = int(at)
+        call decode(int(at), ns(e), names(:, e), lines(:, e))
+      end if
+      do j = 1, ns(e)
+        call one(names(j, e), lines(j, e))
+      end do
+    end subroutine frame
+
+    subroutine decode(at, n, nm, ln)       ! the state of the table at the place at
+      integer, intent(in) :: at
+      integer, intent(out) :: n, nm(:), ln(:)
+      integer :: pos, name, line, top, b, d, k, l, endp
+      integer :: sname(DEPTH), sline(DEPTH)
+      rp = word4(25) + 1
+      endp = word4(29)
+      pos = 0
+      name = -1
+      line = 0
+      top = 0
+      do while (rp <= endp)
+        b = iachar(t(rp:rp))
+        rp = rp + 1
+        if (b < 240) then
+          if (pos + b > at) exit
+          pos = pos + b
+          line = line + iachar(t(rp:rp)) - 128
+          rp = rp + 1
+          cycle
+        end if
+        d = varint()
+        if (pos + d > at) exit
+        pos = pos + d
+        select case (b)
+        case (240)
+          l = varint()
+          line = line + merge(l / 2, -(l + 1) / 2, mod(l, 2) == 0)
+        case (241)
+          name = varint()
+          line = varint()
+          top = 0
+        case (242)
+          k = varint()
+          l = varint()
+          top = top + 1
+          if (top <= DEPTH) then
+            sname(top) = name
+            sline(top) = line
+          end if
+          name = k
+          line = l
+        case (243)
+          if (top > 0) then
+            if (top <= DEPTH) then
+              name = sname(top)
+              line = sline(top)
+            end if
+            top = top - 1
+          end if
+        case default
+          name = -1
+          line = 0
+          top = 0
+        end select
+      end do
+      n = 0
+      if (name < 0) return
+      n = 1
+      nm(1) = name
+      ln(1) = line
+      do k = min(top, DEPTH), 1, -1
+        n = n + 1
+        nm(n) = sname(k)
+        ln(n) = sline(k)
+      end do
+    end subroutine decode
+
+    integer function varint()              ! at rp
+      integer :: s, x
+      varint = 0
+      s = 0
+      do
+        x = iachar(t(rp:rp))
+        rp = rp + 1
+        varint = ior(varint, ishft(iand(x, 127), s))
+        if (x < 128) exit
+        s = s + 7
+      end do
+    end function varint
+
+    subroutine one(name, line)             ! a line of the traceback; the same ones are counted
+      integer, intent(in) :: name, line
+      if (name == last_name .and. line == last_line .and. count > 0) then
+        count = count + 1
+        return
+      end if
+      call done()
+      last_name = name
+      last_line = line
+      count = 1
+    end subroutine one
+
+    subroutine done()                      ! the line that was counted
+      character(len=300) :: s
+      character(len=12) :: number
+      integer :: p, q, n, f, k, j, at
+      if (count == 0) return
+      shown = shown + 1
+      p = word4(21) + 1                    ! the name
+      do k = 1, last_name
+        p = p + iachar(t(p:p)) + 2
+      end do
+      n = iachar(t(p:p))
+      f = iachar(t(p+n+1:p+n+1))
+      if (.not. show) then
+        width = max(width, min(n, 40))
+        count = 0
+        return
+      end if
+      if (shown > FIRST .and. shown <= total - LAST) then
+        if (shown == FIRST + 1) then
+          call tb_number(total - FIRST - LAST, number)
+          call tb_line('  ... ' // trim(number) // ' more')
+        end if
+        count = 0
+        return
+      end if
+      s = ' '
+      s(3:2+n) = t(p+1:p+n)
+      at = 3 + max(n, width) + 2
+      q = 49                               ! the file
+      do k = 1, f
+        q = q + iachar(t(q:q)) + 1
+      end do
+      j = iachar(t(q:q))
+      s(at:at+j-1) = t(q+1:q+j)
+      at = at + j
+      call tb_number(last_line, number)
+      s(at:) = ':' // trim(number)
+      if (count > 1) then
+        call tb_number(count, number)
+        s = trim(s) // '  (' // trim(number) // ' times)'
+      end if
+      call tb_line(trim(s))
+      count = 0
+    end subroutine done
+  end subroutine tb_walk
+
+  subroutine tb_line(s)
+    character(len=*), intent(in) :: s
+    call os_message(s)
+    if (.not. os_linux()) call os_message(achar(13))
+    call os_message(achar(10))
+  end subroutine tb_line
+
+  subroutine tb_number(k, s)               ! left-justified
+    integer, intent(in) :: k
+    character(len=*), intent(out) :: s
+    character(len=12) :: r
+    integer :: i, n
+    r = ' '
+    i = 12
+    n = abs(k)
+    do
+      r(i:i) = achar(48 + mod(n, 10))
+      n = n / 10
+      if (n == 0) exit
+      i = i - 1
+    end do
+    if (k < 0) then
+      i = i - 1
+      r(i:i) = '-'
+    end if
+    s = r(i:12)
+  end subroutine tb_number
 end module r_os
 
 module r_io
@@ -208,6 +614,7 @@ contains
       call os_message(' at line ' // trim(number))
     end if
     call os_message(newline(1:nl))
+    call os_traceback()
     call rt_closeall()
     call os_exit(2)
   end subroutine io_error

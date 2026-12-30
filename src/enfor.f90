@@ -7,7 +7,7 @@ program enfor
   use m_dll, only: for_arm, for_riscv, add_dll
   use m_emit, only: emit_init, write_exe, stack_bytes, target_dos, target_linux, target_wasm, target_arm, target_riscv, &
     target_bare, target_p4, target_app, target_mac, &
-    library, write_library, &
+    library, write_library, traceback, &
     use_x64, ncode, ndata, nbss, file_bytes
   use m_wasm, only: with_names, tracing
   use m_expr, only: folding, option_text, check_sizes
@@ -21,13 +21,14 @@ program enfor
   character(len=256) :: arg, src, out, files(100)
   integer :: nsrc, i, k, mainlab, kb, ios
   integer(8) :: start, finish, rate
-  logical :: verbose, bits32
+  logical :: verbose, bits32, notraceback
   call system_clock(start, rate)
   folding => constant_value
   nsrc = 0
   out = ' '
   verbose = .false.
   bits32 = .false.
+  notraceback = .false.
   target_wasm = index(' ' // compiler_options() // ' ', ' -wasm ') > 0     ! the compiler itself runs there
   target_p4 = index(' ' // compiler_options() // ' ', ' -esp32p4 ') > 0
   target_bare = target_p4 .or. index(' ' // compiler_options() // ' ', ' -riscv32 ') > 0
@@ -132,6 +133,9 @@ program enfor
     case ('-check')
       opt_check = .true.
       check_sizes = .true.
+    case ('-notraceback')                  ! no table of the lines for the messages of run time errors
+      traceback = .false.
+      notraceback = .true.
     case ('-library')                      ! translates lib/*.f90 to the module m_lib
       library = .true.
     case ('-v')
@@ -208,6 +212,7 @@ program enfor
   if (fast) option_text = trim(option_text) // ' -fast'
   if (opt_gpu) option_text = trim(option_text) // ' -gpu'
   if (opt_parallel) option_text = trim(option_text) // ' -parallel'
+  if (notraceback) option_text = trim(option_text) // ' -notraceback'
   option_text = adjustl(option_text)
   for_gpu = opt_gpu .and. .not. opt_check
   for_parallel = opt_parallel .and. .not. opt_check
@@ -215,6 +220,7 @@ program enfor
   fma = fast .and. avx2 .and. vectorize
   fast = fast .and. vectorize
   if (.not. (target_dos .or. bits32)) call use_x64()
+  if (target_wasm .or. target_bare .or. library) traceback = .false.        ! not yet for WebAssembly and ESP32-P4
   src = files(nsrc)                        ! the EXE is named after the last file
   if (out == ' ') then
     k = index(src, '.', back=.true.)
@@ -292,9 +298,10 @@ contains
   end subroutine read_list
 
   subroutine usage()
+    write(*,'(a)') 'enfor 1.1.0 (Enlightening Fortran)'
     write(*,'(3a)') 'usage: enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4 | -wasm] [-o out.exe]', &
       ' [-check] [-O0 | -avx2] [-fast] [-gpu]', &
-      ' [-parallel] [-stack kbytes] [-v] file.f90 ... or @list [name.dll | name.so | name.dylib ...]'
+      ' [-parallel] [-stack kbytes] [-notraceback] [-v] file.f90 ... or @list [name.dll | name.so | name.dylib ...]'
     stop 2, quiet=.true.
   end subroutine usage
 end program enfor

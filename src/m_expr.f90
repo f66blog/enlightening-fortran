@@ -5561,7 +5561,7 @@ contains
       n = mk_log(.true.)
     case ('compiler_version', 'compiler_options')
       if (nm == 'compiler_version') then
-        n = string_node('enfor')
+        n = string_node('enfor 1.1.0')
       else
         n = string_node(trim(option_text))
       end if

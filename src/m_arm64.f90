@@ -19,6 +19,12 @@ module m_arm64
   private
   public :: arm_module, arm_mac
 
+  ! for the traceback (m_emit, make_map): pairs of a place in the new code (words) and the x64 address that it comes from,
+  ! in the order of the code; and with it, every test of a divisor has a brk of its own behind the procedure
+  logical, public :: arm_traceback = .false.
+  integer, allocatable, public :: tb_pairs(:,:)
+  integer, public :: ntb_pairs = 0
+
   logical :: addr_used = .false.                 ! address_const was called for the instruction
   logical :: arm_mac = .false.                   ! the target is macOS
 
@@ -53,7 +59,7 @@ module m_arm64
   integer, allocatable :: jumps(:,:)           ! place, block
   integer :: njumps = 0
   logical :: far = .false.                     ! conditional jumps may be too short
-  integer :: trap_jumps(2000) = 0, ntrap = 0
+  integer :: trap_jumps(2000) = 0, ntrap = 0, trap_at(2000) = 0
   integer :: cat = 0                           ! what the flags mean:
   integer, parameter :: C_SUB = 1, C_LOG = 2, C_COUNT = 3, C_INC = 4, C_SHIFT = 5, C_REAL = 6, C_CARRY = 7
   integer :: zero_reg = -1, zero_size = 0      ! the next jump depends on this register being 0
@@ -1111,6 +1117,7 @@ contains
     ntrap = ntrap + 1                          ! cbz: divide error
     call w(int(z'34000000') + wide(sz) + r)
     trap_jumps(ntrap) = nob
+    trap_at(ntrap) = i%at
     n = RG(EAX)
     wd = sz
     if (i%op == O_DIV .and. sz == 4) then      ! EDX is the upper half of the dividend
@@ -1500,6 +1507,7 @@ contains
     zero_reg = -1
     far = nx > 60000
     first = bl(1)%first
+    call note_place(x(first)%at)
     if (fu(f)%landing == 2) then
       call w(int(z'10000000') + TA + ishft(2, 5))          ! adr x16, the instruction behind the next one
       call w(int(z'14000000') + iand(helpers + 3 - nob, 67108863))
@@ -1513,6 +1521,7 @@ contains
       cat = bl(b)%rpo
       next = following(b)
       do k = bl(b)%first, bl(b)%last
+        call note_place(x(k)%at)
         select case (x(k)%op)
         case (O_JMP)
           if (next /= bl(b)%s1) call jump(bl(b)%s1)
@@ -1536,7 +1545,15 @@ contains
       b = next
       if (b == 0) exit
     end do
-    if (ntrap > 0) then
+    if (ntrap > 0 .and. arm_traceback) then    ! a brk for each test, so that the traceback knows the place
+      do k = 1, ntrap
+        n = trap_jumps(k)
+        if (nob - n + 1 > 262143) call trouble('a procedure is too long', fu(f)%at)
+        ob(n) = ior(ob(n), ishft(nob - n + 1, 5))
+        call note_place(trap_at(k))
+        call w(SF + int(z'543BF200'))
+      end do
+    else if (ntrap > 0) then
       do k = 1, ntrap
         n = trap_jumps(k)
         if (nob - n + 1 > 262143) call trouble('a procedure is too long', fu(f)%at)
@@ -1594,6 +1611,26 @@ contains
       following = 0
     end function following
   end subroutine translate
+
+  subroutine note_place(at)                    ! the next instruction comes from the x64 instruction at at
+    integer, intent(in) :: at
+    integer, allocatable :: t(:,:)
+    if (.not. arm_traceback) return
+    if (ntb_pairs > 0) then
+      if (tb_pairs(1, ntb_pairs) == nob) then  ! the one before has no instructions of its own
+        tb_pairs(2, ntb_pairs) = at
+        return
+      end if
+    end if
+    if (.not. allocated(tb_pairs)) allocate(tb_pairs(2, 65536))
+    if (ntb_pairs == size(tb_pairs, dim=2)) then
+      allocate(t(2, 2 * ntb_pairs))
+      t(:, 1:ntb_pairs) = tb_pairs
+      call move_alloc(t, tb_pairs)
+    end if
+    ntb_pairs = ntb_pairs + 1
+    tb_pairs(:, ntb_pairs) = [nob, at]
+  end subroutine note_place
 
   subroutine mark(b)                           ! the last instruction jumps to block b
     integer, intent(in) :: b

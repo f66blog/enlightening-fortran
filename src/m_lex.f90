@@ -40,7 +40,7 @@ module m_lex
     for_gpu = .false., for_parallel = .false.
   integer :: text_at = 0                   ! last line of source_text that was read
   integer :: rep_first = 0, rep_item = 0   ! text behind !repeat, which type is it translated for?
-  public :: scan_library, library_name, srcname_of, in_own_text
+  public :: scan_library, library_name, srcname_of, source_name, in_own_text
   public :: tk_text, tk_kind, add_token, copy_token, program_uses, scan_file, scan_end, fail, fail_at, note_at, warn_at
 
 contains
@@ -94,6 +94,12 @@ contains
     character(len=20) :: r
     r = srcname(max(1, line / LINEBASE))
   end function srcname_of
+
+  function source_name(line) result(r)     ! the same without a limit on its length
+    integer, intent(in) :: line
+    character(len=256) :: r
+    r = srcname(max(1, line / LINEBASE))
+  end function source_name
 
   logical function in_own_text()           ! in a module of the library: what does not belong to this system is never executed
     in_own_text = srcname_of(tk_line(max(1, min(ip, ntok)))) == '(library)'

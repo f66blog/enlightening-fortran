@@ -43,10 +43,10 @@ module m_rt
     entry_t('rt_atan', RT_ATAN, 'm'), entry_t('rt_atan2', RT_ATAN2, 'm'), entry_t('rt_sinh', RT_SINH, 'm'), &
     entry_t('rt_cosh', RT_COSH, 'm'), entry_t('rt_tanh', RT_TANH, 'm'), entry_t('rt_fmod', RT_FMOD, 'm'), &
     entry_t('rt_fmodulo', RT_FMODULO, 'm'), entry_t('rt_hypot', RT_HYPOT, 'm'), entry_t('rt_logabs', RT_LOGABS, 'm'), &
-    entry_t('rt_errtext', RT_ERRTEXT, 'cad'), entry_t()]
+    entry_t('rt_errtext', RT_ERRTEXT, 'cad'), entry_t('rt_traceback', RT_TRACEBACK, ' ')]
 
   ! services in assembly language that the library calls like procedures without a body
-  type(entry_t), parameter :: services(31) = [ &
+  type(entry_t), parameter :: services(33) = [ &
     entry_t('os_write', 93), entry_t('os_read', 94), entry_t('os_seek', 95), entry_t('os_open', 96), &
     entry_t('os_close', 97), entry_t('os_delete', 98), entry_t('os_exists', 99), entry_t('os_truncate', 100), &
     entry_t('os_terminal', 101), entry_t('os_standard', 102), entry_t('os_exit', 103), &
@@ -55,7 +55,7 @@ module m_rt
     entry_t('os_freemem', 112), entry_t('move_bytes', 113), entry_t('clear_bytes', 114), entry_t('call_with', 115), &
     entry_t('move_elements', 116), entry_t('ints_at', 117), entry_t('words_at', 118), entry_t('os_command', 119), &
     entry_t('mark_target', 120), entry_t('os_address', 121), entry_t('os_clock', 123), entry_t('os_linux', 124), &
-    entry_t('os_syscall', 125)]
+    entry_t('os_syscall', 125), entry_t('os_frame', 126), entry_t('os_traceback', RT_TRACEBACK)]
 
 contains
 
