@@ -216,6 +216,22 @@ quit:   mov edi,eax
 finish: call flush              ; called after an error that stopped the program
         call closeall
         ret
+%ifdef TRACEBACK
+divide:                         ; a division by 0 (src/m_wasm.f90): rdi the place, rsi rbp, rdx rsp; as crash elsewhere
+        mov [tb_pc],rdi
+        mov [tb_bp],rsi
+        mov [tb_sp],rdx
+        call flush
+        mov edi,2
+        mov esi,m_div
+        mov edx,m_divl
+        sys SYS_WRITE
+        call traceback
+        call closeall
+        mov edi,3
+        sys SYS_EXIT_GROUP
+        int3
+%endif
 %else
 rt_start:
         cld

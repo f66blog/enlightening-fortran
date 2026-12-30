@@ -5,7 +5,7 @@ module m_emit
   use m_lib
   use m_lib64
   use m_dll, only: find_export, dll_name, find_shared, windows_function, beside, mac_library
-  use m_wasm, only: wasm_module
+  use m_wasm, only: wasm_module, wasm_traceback, wasm_frame, wasm_divide, wpairs, nwpairs, wfunc, FRAME_AT
   use m_arm64, only: arm_module, arm_mac, mac_at, mac_table, arm_traceback, tb_pairs, ntb_pairs
   use m_code, only: addr_mac, addr_mark, addr_split, addr_lo, addr_hi
   use m_riscv64, only: riscv_module, rv_traceback, rv_pairs, nrv_pairs
@@ -149,6 +149,7 @@ contains
     if (x64) rtlen = rtx_size - WIN_DATA
     if (target_linux) rtlen = rtl_size - WIN_DATA
     if (target_wasm) rtlen = rta_size - WIN_DATA
+    if (target_wasm .and. traceback) rtlen = rtb_size - WIN_DATA          ! with sv_frame for the traceback
     if (target_bare) rtlen = rtq_size - WIN_DATA
     if (target_p4) rtlen = rtp_size - WIN_DATA
     if (target_p4) image_shift = P4_BASE - WIN_BASE
@@ -1609,9 +1610,17 @@ contains
     data_first = TEXT + roundup(ntext, 4096)
     call apply_fixups(data_first, data_first + roundup(ndata, 16), TEXT + rtlen, strings_at())
     allocate(rt(WIN_DATA + rtlen), c(ntext), d(max(ndata, 1)))
-    call unhex(rta_hex, rta_size, rt, 0)
+    if (traceback) then
+      call unhex(rtb_hex, rtb_size, rt, 0)
+    else
+      call unhex(rta_hex, rta_size, rt, 0)
+    end if
     call connect_entries(rt, WIN_DATA)
     call tell_runtime(rt, TEXT + rtlen, mainlab)
+    call tell_table(rt, TEXT + rtlen, data_first, data_first + roundup(ndata, 16))
+    wasm_traceback = table_at >= 0                 ! m_wasm writes the frames, see sv_frame in rt/rtx64.asm
+    wasm_frame = TEXT + 64 + 5 * 126
+    wasm_divide = TEXT + 10                        ! see the start of rt/rtx64.asm
     c(1:rtlen) = rt(WIN_DATA+1:)
     c(rtlen+1:ntext) = code(1:ncode)
     d = achar(0)
@@ -1622,8 +1631,119 @@ contains
     call wasm_module(c, TEXT, list, TEXT + rtlen, TEXT + rtlen + n, TEXT + rtlen + en_pos(1:nentry), TEXT + 5, 0, &
       TEXT + rtlen + lab(mainlab), rt(1:WIN_DATA), RT_DATA, d, data_first, &
       int(data_first, kind=selected_int_kind(18)) + roundup(ndata, 16) + nbss, stack_bytes + 65536, b, nb)
+    if (wasm_traceback) call wasm_map(b, nb, TEXT + rtlen, data_first + table_at)
     call write_file(fname, b(1:nb))
   end subroutine write_wasm
+
+  ! the custom section enfor.traceback for wasm/host.js, behind the module b: the addresses of the table and of the innermost
+  ! frame (tbframe in rt/rtx64.asm), the code in Fortran (from, to); the functions (x64 address, frame size + 1 or 0, 1 in Fortran); then the places in the module where the
+  ! table (make_table) has another event, with the x64 address there (+ 1 from the code in Fortran, 0 elsewhere), as
+  ! differences: LEB128 and zigzag, as in make_map
+  subroutine wasm_map(b, nb, first, table)
+    character(len=1), allocatable, intent(inout) :: b(:)
+    integer, intent(inout) :: nb
+    integer, intent(in) :: first, table
+    character(len=1), allocatable :: m(:), t(:)
+    integer :: i, nm, o, key, last_key, v, last_v, last_w, lo, hi, mid, nf, k
+    character(len=*), parameter :: title = 'enfor.traceback'
+    allocate(m(65536))
+    nm = 0
+    nf = size(wfunc, dim=2) - 1
+    do while (nf > 0)
+      if (wfunc(1, nf) /= 0) exit
+      nf = nf - 1
+    end do
+    call varint(table)
+    call varint(FRAME_AT)
+    call varint(first)
+    call varint(first + ncode)
+    call varint(nf)
+    do i = 1, nf
+      call varint(wfunc(1, i))
+      call varint(wfunc(2, i))
+      call varint(wfunc(3, i))
+    end do
+    last_key = -2
+    last_v = 0
+    last_w = 0
+    do i = 1, nwpairs
+      o = wpairs(2, i) - first
+      if (o < 0 .or. o >= ncode) then
+        key = -1
+        v = 0
+      else
+        lo = 0                                       ! the last event at or before o
+        hi = nev
+        do while (lo < hi)
+          mid = (lo + hi + 1) / 2
+          if (ev(1, mid) <= o) then
+            lo = mid
+          else
+            hi = mid - 1
+          end if
+        end do
+        key = lo
+        v = o + 1
+      end if
+      if (key == last_key) cycle
+      call varint(wpairs(1, i) - last_w)
+      call varint(merge(2 * (v - last_v), -2 * (v - last_v) - 1, v >= last_v))
+      last_key = key
+      last_v = v
+      last_w = wpairs(1, i)
+    end do
+    k = 1 + len(title) + nm                          ! the section: 0, its size, the name, the contents
+    allocate(t(nb + 12 + k))
+    t(1:nb) = b(1:nb)
+    t(nb + 1) = achar(0)
+    nb = nb + 1
+    call leb(t, nb, k)
+    call leb(t, nb, len(title))
+    do i = 1, len(title)
+      t(nb + i) = title(i:i)
+    end do
+    nb = nb + len(title)
+    t(nb + 1:nb + nm) = m(1:nm)
+    nb = nb + nm
+    call move_alloc(t, b)
+  contains
+    subroutine leb(d, n, value)
+      character(len=1), intent(inout) :: d(:)
+      integer, intent(inout) :: n
+      integer, intent(in) :: value
+      integer :: u
+      u = value
+      do
+        n = n + 1
+        if (u < 128) then
+          d(n) = achar(u)
+          exit
+        end if
+        d(n) = achar(iand(u, 127) + 128)
+        u = ishft(u, -7)
+      end do
+    end subroutine leb
+
+    subroutine varint(value)
+      integer, intent(in) :: value
+      integer :: u
+      u = value
+      do
+        if (nm + 1 > size(m)) then
+          allocate(t(2 * size(m)))
+          t(1:nm) = m(1:nm)
+          call move_alloc(t, m)
+        end if
+        nm = nm + 1
+        if (u < 128) then
+          m(nm) = achar(u)
+          exit
+        end if
+        m(nm) = achar(iand(u, 127) + 128)
+        u = ishft(u, -7)
+      end do
+    end subroutine varint
+  end subroutine wasm_map
 
   ! RISC-V with 32 bits without an operating system: the program for WebAssembly, translated by m_riscv32, with rt/bare32.c.
   ! An ELF file for the computer `virt` of QEMU: address v of the program is at RAM + v; or for the ESP32-P4

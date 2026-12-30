@@ -3,6 +3,7 @@
 program enfor
   use, intrinsic :: iso_fortran_env, only: compiler_options
   use m_lex, only: scan_file, scan_end, scan_library, for_dos, for_linux, for_app, for_wasm, for_x64, for_gpu, for_parallel, &
+    for_mac, &
     source_lines
   use m_dll, only: for_arm, for_riscv, add_dll
   use m_emit, only: emit_init, write_exe, stack_bytes, target_dos, target_linux, target_wasm, target_arm, target_riscv, &
@@ -16,7 +17,7 @@ program enfor
   use m_stmt, only: compile, opt_registers, opt_parallel, par_emit
   use m_vec, only: vectorize
   use m_gpu, only: opt_gpu, gpu_always
-  use m_x86, only: avx2, vector_bytes, tidy, fast, fma
+  use m_x86, only: avx2, vector_bytes, tidy, fast, flush, fma
   implicit none
   character(len=256) :: arg, src, out, files(100)
   integer :: nsrc, i, k, mainlab, kb, ios
@@ -185,8 +186,8 @@ program enfor
     write(*,'(a)') 'enfor: -avx2 and -parallel are not possible with -wasm'
     stop 2, quiet=.true.
   end if
-  if (target_mac .and. (opt_gpu .or. avx2)) then
-    write(*,'(a)') 'enfor: -avx2 and -gpu are not possible with -mac'
+  if (target_mac .and. avx2) then
+    write(*,'(a)') 'enfor: -avx2 is not possible with -mac'
     stop 2, quiet=.true.
   end if
   if (target_arm .and. avx2) then
@@ -216,11 +217,13 @@ program enfor
   option_text = adjustl(option_text)
   for_gpu = opt_gpu .and. .not. opt_check
   for_parallel = opt_parallel .and. .not. opt_check
+  if (target_wasm .and. fast .and. .not. opt_check) traceback = .false.   ! -wasm -fast: speed first, as -notraceback
   if (target_riscv .or. target_bare) vectorize = .false.   ! no registers for vectors
+  flush = fast .and. .not. target_wasm     ! there is no such mode in WebAssembly, and RISC-V ignores it
   fma = fast .and. avx2 .and. vectorize
   fast = fast .and. vectorize
   if (.not. (target_dos .or. bits32)) call use_x64()
-  if (target_wasm .or. target_bare .or. library) traceback = .false.        ! not yet for WebAssembly and ESP32-P4
+  if (target_bare .or. library) traceback = .false.        ! not yet for ESP32-P4 (and -riscv32)
   src = files(nsrc)                        ! the EXE is named after the last file
   if (out == ' ') then
     k = index(src, '.', back=.true.)
@@ -238,6 +241,7 @@ program enfor
   for_linux = target_linux
   for_app = target_app
   for_wasm = target_wasm
+  for_mac = target_mac
   for_arm = target_arm .and. .not. target_riscv
   for_riscv = target_riscv
   for_x64 = .not. (target_dos .or. bits32)
@@ -298,7 +302,7 @@ contains
   end subroutine read_list
 
   subroutine usage()
-    write(*,'(a)') 'enfor 1.1.0 (Enlightening Fortran)'
+    write(*,'(a)') 'enfor 1.2.0 (Enlightening Fortran)'
     write(*,'(3a)') 'usage: enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4 | -wasm] [-o out.exe]', &
       ' [-check] [-O0 | -avx2] [-fast] [-gpu]', &
       ' [-parallel] [-stack kbytes] [-notraceback] [-v] file.f90 ... or @list [name.dll | name.so | name.dylib ...]'

@@ -162,6 +162,12 @@ contains
     in_library = .false.
     p = find_module('enfor_webgpu')
     if (p /= 0) gpu_start = pr(sy(find_in('run_on_webgpu', p))%proc)%label
+    p = find_module('enfor_metal')
+    if (p /= 0) then
+      gpu_start = pr(sy(find_in('run_on_metal', p))%proc)%label
+      big_labels = [pr(sy(find_in('gpu_big_alloc', p))%proc)%label, pr(sy(find_in('gpu_big_free', p))%proc)%label, &
+        pr(sy(find_in('gpu_finish', p))%proc)%label]
+    end if
     p = find_module('enfor_gpu')
     if (p /= 0) then
       gpu_start = pr(sy(find_in('run_on_gpu', p))%proc)%label
@@ -233,6 +239,7 @@ contains
     if (.not. library) then
       call new_block()
       call setlabel(mainlab)
+      if (flush) call flush_to_zero()
       curscope = mainscope
       ip = mainbody
       call gen_body(mainframe, 0)

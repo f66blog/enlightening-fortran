@@ -7,7 +7,9 @@
 # SYSTEMS="-arm64 -mac ...": other systems than -linux (and -win with WIN): -arm64 and -riscv64 with qemu-aarch64 and
 # qemu-riscv64 (QEMU_ARM64, QEMU_RISCV64 to change them), -mac with qemu-aarch64 and MACLOAD=path of tests/macload.c made
 # for AArch64 (aarch64-linux-gnu-gcc -O1 -w -o macload macload.c -Wl,--no-as-needed -lm -lpthread -ldl), -32 with
-# RUNPE=path of tests/runpe.c, -dos with RUNHW=path of tests/runhw.c (only the errors that are not exceptions)
+# RUNPE=path of tests/runpe.c, -dos with RUNHW=path of tests/runhw.c (only the errors that are not exceptions), -wasm
+# with Node.js and wasm/run.js (NODE to change it), or with BROWSER=chromium (firefox, webkit) in a browser by
+# tests/run_browser.js; -wasm -fast without -check has no table: only the message
 import os, re, shlex, subprocess, sys, tempfile
 args = sys.argv[1:] or ['../enfor']
 here = os.path.dirname(os.path.abspath(__file__))
@@ -16,7 +18,12 @@ win = os.environ.get('WIN')
 arm = shlex.split(os.environ.get('QEMU_ARM64', 'qemu-aarch64 -L /usr/aarch64-linux-gnu'))
 runners = {'-linux': [], '-win': [win], '-arm64': arm, '-mac': arm + [os.environ.get('MACLOAD', 'macload')],
            '-riscv64': shlex.split(os.environ.get('QEMU_RISCV64', 'qemu-riscv64 -L /usr/riscv64-linux-gnu')),
-           '-32': [os.environ.get('RUNPE', 'runpe')], '-dos': [os.environ.get('RUNHW', 'runhw')]}
+           '-32': [os.environ.get('RUNPE', 'runpe')], '-dos': [os.environ.get('RUNHW', 'runhw')],
+           '-wasm': shlex.split(os.environ.get('NODE', 'node')) + [os.path.join(here, '..', 'wasm', 'run.js')
+                                                                if not os.environ.get('BROWSER') else
+                                                                os.path.join(here, 'run_browser.js')]}
+WASM_PLAIN = {m: 'Runtime error: invalid memory access or stack overflow (see option -stack)' for m in
+              ('Runtime error: invalid memory access', 'Runtime error: stack overflow (see option -stack)')}
 CRASHES = ('Runtime error: integer division', 'Runtime error: stack overflow', 'Runtime error: invalid memory')
 systems = ['-linux'] + (['-win'] if win else []) + os.environ.get('SYSTEMS', '').split()
 bad = runs = 0
@@ -65,11 +72,14 @@ with tempfile.TemporaryDirectory() as d:
             for system in systems:
                 if system in ('-32', '-dos') and ('-fast' in opt or '-parallel' in opt):
                     continue                # only for 64-bit programs
-                if system == '-win' and '-parallel' in opt:
-                    continue                # tests/runpe64.c has no threads
+                if system in ('-win', '-wasm') and '-parallel' in opt:
+                    continue                # tests/runpe64.c has no threads, WebAssembly no -parallel
                 if system == '-dos' and want and want[0].startswith(CRASHES):
                     continue                # DOS programs leave exceptions to the DPMI host
                 runs += 1
+                expect = want
+                if system == '-wasm' and '-fast' in opt and '-check' not in opt:
+                    expect = want[:1]       # -wasm -fast: no table, as -notraceback; then the old messages
                 x = os.path.join(d, name + ('.exe' if system in ('-win', '-32', '-dos') else ''))
                 p = subprocess.run(args + [system] + opt + paths + ['-o', x], capture_output=True, timeout=120)
                 if p.returncode:
@@ -82,7 +92,9 @@ with tempfile.TemporaryDirectory() as d:
                 got = [l for l in got if l and 'ld.so' not in l]
                 if os.environ.get('SHOW'):
                     print('!@', name, ' '.join(opt), system, *got, sep='\n')
-                if not same(want, got):
+                if expect != want and got == [WASM_PLAIN.get(w, w) for w in expect]:
+                    got = expect
+                if not same(expect, got):
                     bad += 1
                     print(name, ' '.join(opt), system, 'differs:')
                     print('  ' + '\n  '.join(got[:12]))

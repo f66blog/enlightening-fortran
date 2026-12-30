@@ -14,6 +14,7 @@ program mkrt
   call one('../rt/rtx64.bin', 'rtx')
   call one('../rt/rtl64.bin', 'rtl')
   call one('../rt/rta64.bin', 'rta')
+  call one('../rt/rtb64.bin', 'rtb')
   call one('../rt/rtarm.bin', 'arm')
   call one('../rt/arm64.bin', 'a64')
   call one('../rt/mac64.bin', 'mac')
@@ -38,6 +39,7 @@ program mkrt
   call source('../lib/f_gpu.f90')
   call source('../lib/f_webgpu.f90')
   call source('../lib/f_par.f90')
+  call source('../lib/f_metal.f90')
   call all_sources()
   write(u,'(a)') 'end module m_blob'
   call modules()

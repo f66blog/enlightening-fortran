@@ -2,6 +2,7 @@
    Mac: does what dyld does (maps the segments of the Mach-O file, moved by SLIDE, hexadecimal, a multiple of 4000; corrects
    the addresses; looks for the functions) and has the functions of libSystem that rt/mac64.c uses, with the numbers and
    structures of macOS. Other functions come from the C library of Linux.
+   With fake_metal.c it also has Metal and the Objective-C runtime, for programs made with -gpu.
    build: gcc -O1 -o macload macload.c -Wl,--no-as-needed -lm -lpthread -ldl          usage: [SLIDE=1234000] macload program arguments */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -74,7 +75,11 @@ static int m_sigaction(int sig, const struct mac_action *a, void *old) {
   if (a->flags != 0x40) { fprintf(stderr, "macload: flags of sigaction\n"); _exit(99); }
   return sigaction(sig, &l, 0);
 }
+#include "fake_metal.c"
+static void m_exit(int code) { f_end(); _exit(code); }
+static void m_libc_exit(int code) { f_end(); exit(code); }
 static struct { const char *name; void *f; } own[] = {
+  {"_dlopen", m_dlopen}, {"_dlsym", m_dlsym}, {"__exit", m_exit}, {"_exit", m_libc_exit},
   {"_mmap", m_mmap}, {"_open", m_open}, {"_stat", m_stat}, {"_fstat", m_fstat}, {"_clock_gettime", m_clock},
   {"___error", m_error}, {"_sysconf", m_sysconf}, {"__NSGetEnviron", m_environ}, {"_os_sync_wait_on_address", m_wait},
   {"_os_sync_wake_by_address_any", m_one}, {"_os_sync_wake_by_address_all", m_all}, {"_sigaction", m_sigaction}, {0, 0}};

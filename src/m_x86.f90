@@ -61,6 +61,7 @@ module m_x86
   integer :: vector_bytes = 16
   logical :: tidy = .true.                 ! leave out needless instructions
   logical :: fast = .false.                ! option: sums in another order
+  logical :: flush = .false.               ! with -fast: the processor takes subnormal numbers for 0
   logical :: fma = .false.                 ! a * b + c rounded once; with AVX2 and the option -fast
   integer :: stored_place = -1, stored_kind = 0, stored_reg = 0            ! see still_there
   type(opnd) :: stored
@@ -79,6 +80,18 @@ module m_x86
   integer, parameter :: F_ADD = 0, F_MUL = 1, F_SUB = 4, F_DIV = 6
 
 contains
+
+  ! at the start of a program with -fast: subnormal operands and results are 0 (FTZ and DAZ of MXCSR), because processors
+  ! can need 100 times as long for them. m_arm64 translates it, too
+  subroutine flush_to_zero()
+    call e1(int(z'68'))                    ! push 9FC0h
+    call e4(int(z'9FC0'))
+    call e1(int(z'0F'))                    ! ldmxcsr [rsp]
+    call e1(int(z'AE'))
+    call e1(int(z'14'))
+    call e1(int(z'24'))
+    call e1(int(z'59'))                    ! pop rcx
+  end subroutine flush_to_zero
 
   ! ---------------------------------------------------------------- operands
   ! ModRM byte, SIB and displacement for "reg, [operand]"

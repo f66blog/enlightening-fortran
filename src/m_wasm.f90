@@ -21,6 +21,22 @@ module m_wasm
 
   logical, public :: with_names = .false.      ! option -names: x64 addresses as names of the functions, to find errors here
   logical, public :: tracing = .false.         ! option -trace: every store is reported, see tests/trace.py
+  ! the traceback (not -notraceback): before a call of a procedure in Fortran (or through an address, or of sv_frame in
+  ! rt/rtx64.asm) the caller writes what call and push rbp would write on x86-64: the return address (of the x64 code)
+  ! below the stack pointer and its own RBP below that. So [rbp] and [rbp+8] lead to the caller, see tb_walk in lib/r_io.f90
+  ! After a trap (wasm/host.js), tbframe (FRAME_AT) is the frame of the innermost procedure in Fortran: the caller writes
+  ! it before the call and again after the return. A division checks its divisor and calls `divide` (rt/linux.asm), which
+  ! shows the place like after a crash. The custom section enfor.traceback (see m_emit, wasm_map) leads from the
+  ! functions and the places in the module to the x64 code.
+  logical, public :: wasm_traceback = .false.
+  integer, public :: wasm_frame = 0            ! the entry of sv_frame
+  integer, public :: wasm_divide = 0           ! the entry of divide
+  integer, parameter, public :: FRAME_AT = 4198656       ! 401100h: tbframe in rt/rtx64.asm (-DTRACEBACK)
+  integer, allocatable, public :: wpairs(:,:)  ! place in the module, x64 address of each instruction
+  integer, public :: nwpairs = 0
+  integer, allocatable, public :: wfunc(:,:)   ! for each function from 1: x64 address, frame size + 1 (0: none), 1 in Fortran
+  integer :: current = 0                       ! the function that is translated
+  logical, allocatable :: reaches(:)           ! the function may call a procedure in Fortran
   ! ---- output
   character(len=1), allocatable :: ob(:)       ! the code of the function
   integer :: nob = 0
@@ -548,6 +564,7 @@ contains
         if (x(m)%op == O_CALL) g = function_at(follow(x(m)%target))
         call sets(x(m))
         x(m)%use = ior(x(m)%use, fu(g)%params)
+        if (marked(g) .or. resets(g)) x(m)%use = ior(x(m)%use, 32_i8)       ! RBP, see call_function
         x(m)%def = ior(fu(g)%results, FLAGS)
         x(m)%aux = g
       case (O_RET)
@@ -946,6 +963,7 @@ contains
       call arith(int(z'75'), sz)
       call write_reg(EDX, sz)
     case (O_IDIV)
+      call check_divisor(i, sz)
       call read_reg(EAX, sz)                   ! EDX is the sign of EAX
       call source(i, sz)
       call arith(int(z'6D'), sz)
@@ -960,6 +978,7 @@ contains
       call get(L_T64)
       call set(EAX)
     case (O_DIV)
+      call check_divisor(i, sz)
       if (sz == 8) then                        ! EDX is 0
         call get(EAX)
         call set(L_T64)
@@ -1335,9 +1354,26 @@ contains
     type(ins_t), intent(in) :: i
     integer :: r, g
     g = i%aux
-    call get(ESP)                              ! the place of the address of return
-    call const32(-8)
-    call o(int(z'6A'))
+    if (marked(g)) then                        ! the frame for the traceback: RBP, the return address
+      call get(ESP)
+      call const32(-16)
+      call o(int(z'6A'))
+      call tee(L_T32)
+      call get(EBP)                            ! 0 before the frame is made
+      call o(int(z'AD'))
+      call memory_op(int(z'37'), 3, 0)         ! i64.store
+      call get(L_T32)
+      call const64(int(i%next, kind=i8))
+      call memory_op(int(z'37'), 3, 8)
+      if (fortran(g)) call keep_frame(L_T32)   ! the innermost frame
+      call get(L_T32)                          ! the place of the address of return
+      call const32(8)
+      call o(int(z'6A'))
+    else
+      call get(ESP)                            ! the place of the address of return
+      call const32(-8)
+      call o(int(z'6A'))
+    end if
     do r = 0, 31
       if (.not. has(fu(g)%params, r)) cycle
       if (r < 16) call read_reg(r, 8)
@@ -1358,7 +1394,95 @@ contains
       if (r < 16) call write_reg(r, 8)
       if (r >= 16) call set_real(r - 16, K_V)
     end do
+    if (resets(g)) call keep_frame(EBP)    ! this one is the innermost frame again
   end subroutine call_function
+
+  subroutine keep_frame(key)                   ! the innermost frame: tbframe in rt/rtx64.asm
+    integer, intent(in) :: key
+    call const32(FRAME_AT)
+    call get(key)
+    call memory_op(int(z'36'), 2, 0)           ! i32.store
+  end subroutine keep_frame
+
+  logical function fortran(g)                  ! is function g a procedure in Fortran (or reached through an address)?
+    integer, intent(in) :: g
+    fortran = g == 1 .or. (fu(g)%at >= fortran_from .and. fu(g)%at < fortran_to)
+  end function fortran
+
+  logical function resets(g)                   ! after a call of g, the caller sets the innermost frame again
+    integer, intent(in) :: g
+    resets = .false.
+    if (.not. wasm_traceback .or. current < 2) return
+    if (.not. (fu(current)%at >= fortran_from .and. fu(current)%at < fortran_to)) return
+    resets = fortran(g) .or. reaches(g)
+  end function resets
+
+  ! before a division: if the divisor is 0, divide in rt/linux.asm gets the place (RDI), the frame (RSI), RSP (RDX)
+  subroutine check_divisor(i, sz)
+    type(ins_t), intent(in) :: i
+    integer, intent(in) :: sz
+    integer :: g, r
+    if (.not. wasm_traceback) return
+    g = function_at(follow(wasm_divide))
+    call source(i, sz)
+    call o(merge(int(z'45'), int(z'50'), sz == 4))
+    call o(int(z'04'))
+    call o(int(z'40'))
+    call get(ESP)
+    call const32(-8)
+    call o(int(z'6A'))
+    do r = 0, 31
+      if (.not. has(fu(g)%params, r)) cycle
+      if (r == EDI) then
+        call const64(int(i%at, kind=i8))
+      else if (r == ESI) then
+        call get(EBP)
+        call o(int(z'AD'))
+      else if (r == EDX) then
+        call get(ESP)
+        call o(int(z'AD'))
+      else if (r < 16) then
+        call const64(0_i8)
+      else
+        call zero_vector()
+      end if
+    end do
+    call o(int(z'10'))
+    call unsigned(g - 1)
+    call o(0)                                  ! unreachable
+    call o(int(z'0B'))
+  end subroutine check_divisor
+
+  subroutine reaching()                        ! which functions may call a procedure in Fortran?
+    integer :: f, k, g
+    logical :: changed
+    if (allocated(reaches)) deallocate(reaches)
+    allocate(reaches(nfu))
+    reaches = .false.
+    do
+      changed = .false.
+      do f = 2, nfu
+        if (reaches(f)) cycle
+        do k = fu(f)%first, fu(f)%first + fu(f)%n - 1
+          g = pc(k)%call
+          if (g <= 0) cycle
+          if (fortran(g) .or. reaches(g)) then
+            reaches(f) = .true.
+            changed = .true.
+            exit
+          end if
+        end do
+      end do
+      if (.not. changed) exit
+    end do
+  end subroutine reaching
+
+  logical function marked(g)                   ! does the call of function g write the frame for the traceback?
+    integer, intent(in) :: g
+    marked = .false.
+    if (.not. wasm_traceback) return
+    marked = fortran(g) .or. fu(g)%at == follow(wasm_frame)
+  end function marked
 
   ! ---------------------------------------------------------------- real numbers
   subroutine real_one(i)
@@ -1702,9 +1826,13 @@ contains
     integer, intent(in) :: f
     integer, parameter :: A_TREE = 1, A_BODY = 2, A_CLOSE = 3
     integer, allocatable :: what(:), which(:), labels(:)            ! things to do, the last one first; open constructs
-    integer :: n, m, k, c, b, a, r, start
+    integer :: n, m, k, c, b, a, r, start, first_pair
+    current = f
+    first_pair = nwpairs + 1
     call collect(fu(f)%at)
     call drop_saves()
+    if (wasm_traceback) wfunc(:, f - 1) = [fu(f)%at, framed + 1, merge(1, 0, fu(f)%at >= fortran_from .and. &
+      fu(f)%at < fortran_to)]
     call arrange()
     call liveness(f)
     nob = 0
@@ -1717,6 +1845,7 @@ contains
       if (k >= 16) r = local(48 + k - 16)
     end do
     nparam = nloc
+    if (wasm_traceback) call pair(0, fu(f)%at)   ! the start: before the first instruction (the browser's stack check)
     allocate(what(4 * nbl + 10), which(4 * nbl + 10), labels(2 * nbl + 10))
     n = 1
     what(1) = A_TREE
@@ -1766,6 +1895,10 @@ contains
     do while (ncb + nob > size(cb))
       call larger(cb)
     end do
+    do r = first_pair, nwpairs                 ! the places in cb
+      wpairs(1, r) = wpairs(1, r) + ncb + (nob - k) + (k - start)
+    end do
+    if (first_pair <= nwpairs) wpairs(1, first_pair) = ncb
     call copy(k + 1, nob)
     call copy(start + 1, k)
     call copy(1, start)
@@ -1777,6 +1910,18 @@ contains
       cb(ncb+1:ncb+last-first+1) = ob(first:last)
       ncb = ncb + last - first + 1
     end subroutine copy
+
+    subroutine pair(place, at)
+      integer, intent(in) :: place, at
+      integer, allocatable :: t(:,:)
+      if (nwpairs == size(wpairs, dim=2)) then
+        allocate(t(2, 2 * nwpairs))
+        t(:, 1:nwpairs) = wpairs(:, 1:nwpairs)
+        call move_alloc(t, wpairs)
+      end if
+      nwpairs = nwpairs + 1
+      wpairs(:, nwpairs) = [place, at]
+    end subroutine pair
 
     subroutine todo(a, b)
       integer, intent(in) :: a, b
@@ -1836,6 +1981,7 @@ contains
         case (O_JMP, O_JCC, O_JCXZ, O_RET, O_TRAP)
           exit
         end select
+        if (wasm_traceback) call pair(nob, x(k)%at)
         call one(k, last)
         if (tracing) call report(x(k))
         if (framed >= 0 .and. k == framed_by - 1) then     ! before the frame is made, which may be left out
@@ -1968,8 +2114,17 @@ contains
     call put(pre, main_place, s)
     start = function_at(follow(base))
     finish = function_at(follow(finish_at))
+    if (wasm_traceback) f = function_at(follow(wasm_divide))
     call collect_all()
     call solve()
+    if (wasm_traceback) call reaching()
+    nwpairs = 0
+    if (wasm_traceback) then
+      if (allocated(wpairs)) deallocate(wpairs)
+      if (allocated(wfunc)) deallocate(wfunc)
+      allocate(wpairs(2, 65536), wfunc(3, nfu))
+      wfunc = 0
+    end if
     nsig = 0
     do f = 1, nfu
       fu(f)%sig = signature(fu(f)%params, fu(f)%results)
@@ -1978,6 +2133,7 @@ contains
     do f = 2, nfu
       call translate(f)
     end do
+    current = 0
     ! --- everything in front of the code
     nob = 0
     call bytes4(1836278016)                    ! 0, 'asm'
@@ -2063,6 +2219,9 @@ contains
     b(1:nhead) = head
     b(nhead+1:nhead+ncb) = cb(1:ncb)
     b(nhead+ncb+1:n) = tail
+    do k = 1, nwpairs                          ! places in the module
+      wpairs(1, k) = wpairs(1, k) + nhead
+    end do
   contains
 
     subroutine put(b, pos, v)

@@ -22,6 +22,7 @@ m_gen.f90
 m_io.f90
 m_opt.f90
 m_wgsl.f90
+m_msl.f90
 m_gpu.f90
 m_stmt.f90
 m_kernel.f90

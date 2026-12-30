@@ -36,7 +36,7 @@ module m_lex
   integer, public :: source_lines = 0      ! of all files, without the library
   integer, public :: nlib = 0, lib_token(MAXLIB) = 0
   logical, public :: in_library = .false., for_dos = .false., for_linux = .false., for_app = .false., for_wasm = .false., &
-    for_x64 = .false., &
+    for_x64 = .false., for_mac = .false., &
     for_gpu = .false., for_parallel = .false.
   integer :: text_at = 0                   ! last line of source_text that was read
   integer :: rep_first = 0, rep_item = 0   ! text behind !repeat, which type is it translated for?
@@ -473,7 +473,8 @@ contains
         call load_module(module_of(word('iso_c_binding')))
         call load_module(module_of(word('gpu_sin')))
         if (for_wasm) call load_module(module_of(word('run_on_webgpu')))
-        if (.not. for_wasm) call load_module(module_of(word('run_on_gpu')))
+        if (for_mac) call load_module(module_of(word('run_on_metal')))
+        if (.not. (for_wasm .or. for_mac)) call load_module(module_of(word('run_on_gpu')))
       end if
     end if
     if (for_parallel) then

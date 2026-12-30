@@ -5,6 +5,8 @@ submodule (m_stmt) m_kernel
   use m_gpu
   use m_x86, only: fast
   use m_wgsl, only: to_wgsl
+  use m_msl, only: to_msl
+  use m_emit, only: target_mac
   implicit none
   integer, parameter :: MAXSUM = 8, PARTIAL_SUM = 256       ! sums of a loop, numbers of a partial sum
   type :: frame_t                          ! a loop inside of the body
@@ -177,6 +179,10 @@ contains
       call finish_kernel(main, groups, inputs(1:merge(3, 0, nred > 0)), words)
       if (target_wasm) then
         call to_wgsl(words, message)
+        if (message /= ' ') call no('internal error: ' // trim(message), line)
+      end if
+      if (target_mac) then
+        call to_msl(words, message, fast)
         if (message /= ' ') call no('internal error: ' // trim(message), line)
       end if
       if (possible .and. .not. quiet) call note_at(line, 'this construct can run on the GPU')

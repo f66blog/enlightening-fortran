@@ -2219,6 +2219,7 @@ contains
   integer function fold_library(s, first) result(n)
     use fold_inverse, only: asinh8, acosh8, atanh8
     use fold_erf, only: erf8, erfc8, erfc_scaled8
+    use fold_degrees
     use fold_gamma, only: gamma8, log_gamma8
     use fold_bessel
     use fold_bits
@@ -2258,6 +2259,20 @@ contains
     case ('erf');       y = erf8(x)
     case ('erfc');      y = erfc8(x)
     case ('erfc_scaled'); y = erfc_scaled8(x)
+    case ('sind'); y = sind8(x)
+    case ('cosd'); y = cosd8(x)
+    case ('tand'); y = tand8(x)
+    case ('asind'); y = asind8(x)
+    case ('acosd'); y = acosd8(x)
+    case ('atand'); y = atand8(x)
+    case ('atan2d'); y = atan2d8(x, nd(nd(first)%next)%rval)
+    case ('sinpi'); y = sinpi8(x)
+    case ('cospi'); y = cospi8(x)
+    case ('tanpi'); y = tanpi8(x)
+    case ('asinpi'); y = asinpi8(x)
+    case ('acospi'); y = acospi8(x)
+    case ('atanpi'); y = atanpi8(x)
+    case ('atan2pi'); y = atan2pi8(x, nd(nd(first)%next)%rval)
     case ('gamma');     y = gamma8(x)
     case ('log_gamma'); y = log_gamma8(x)
     case ('bessel_j0_'); y = bessel_j0_2(x)
@@ -5561,7 +5576,7 @@ contains
       n = mk_log(.true.)
     case ('compiler_version', 'compiler_options')
       if (nm == 'compiler_version') then
-        n = string_node('enfor 1.1.0')
+        n = string_node('enfor 1.2.0')
       else
         n = string_node(trim(option_text))
       end if

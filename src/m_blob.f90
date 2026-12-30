@@ -802,6 +802,153 @@ module m_blob
     '174C8B46184C894718488B47104D09C07509B801000000488947104C8B46204C894720490FAFC04829C24883C6184883C718', &
     '48FFC975CA48895308C3488B5018483B531875104883C0184883C31848FFC975E931C0C3B804000000C30000000000000000' ]
   character(len=100), parameter :: rta_hex(140) = [rta_1]
+  integer, parameter :: rtb_size = 7161
+  character(len=100), parameter, private :: rtb_1(144) = [ &
+    '000000000000000000000000000000000000000000000000000000000000F03F000000000000000000000000000000000000', &
+    '000000000000000000000000000000000000000000800000000000000080FFFFFFFFFFFFFF7FFFFFFFFFFFFFFF7F00000080', &
+    '000000800000008000000080FFFFFF7FFFFFFF7FFFFFFF7FFFFFFF7F00000000000000800000000000000080000000000000', &
+    '00800000000000000080FFFFFFFFFFFFFF7FFFFFFFFFFFFFFF7FFFFFFFFFFFFFFF7FFFFFFFFFFFFFFF7F0000008000000080', &
+    '000000800000008000000080000000800000008000000080FFFFFF7FFFFFFF7FFFFFFF7FFFFFFF7FFFFFFF7FFFFFFF7FFFFF', &
+    'FF7FFFFFFF7F000000000000000052756E74696D65206572726F723A20696E7465676572206469766973696F6E206279207A', &
+    '65726F206F72206F766572666C6F770A52756E74696D65206572726F723A20737461636B206F766572666C6F772028736565', &
+    '206F7074696F6E202D737461636B290A52756E74696D65206572726F723A20696E76616C6964206D656D6F72792061636365', &
+    '73730A52756E74696D65206572726F723A20746869732070726F6772616D206E6565647320612070726F636573736F722077', &
+    '69746820415658322028636F6D70696C6572206F7074696F6E202D61767832290A000000000048AFBC9AF2D77A3E00000000', &
+    '0000E03F95D626E80B2E113E0000000000003043000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', &
+    '00000000000000000000000000000000000000000000E9BC020000E9DE020000E9E4020000CCCCCCCCCCCCCCCCCCCCCCCCCC', &
+    'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCE97B020000E976020000E9710200', &
+    '00E96C020000E967020000E962020000E95D020000E958020000E953020000E9D80A0000E997090000E98E090000E93F0200', &
+    '00E93A020000E935020000E930020000E92B020000E926020000E921020000E91C020000E917020000E912020000E90D0200', &
+    '00E908020000E903020000E9FE010000E9AB090000E9AF090000E9B1090000E9B3090000E9E5010000E9E0010000E92C0B00', &
+    '00E9A10B0000E9D1010000E949020000E9C7010000E96E0E0000E9860E0000E9B8010000E9B3010000E9C70E0000E9A90100', &
+    '00E9A4010000E99F010000E99A010000E995010000E990010000E98B010000E986010000E9890B0000E91F0C0000E97E0C00', &
+    '00E9A30C0000E9CF0C0000E9F50C0000E963010000E95E010000E959010000E9510D0000E96B0C0000E90D0D0000E9450100', &
+    '00E940010000E93B010000E936010000E931010000E92C010000E927010000E922010000E91D010000E918010000E94B0900', &
+    '00E94A090000E909010000E94B0D0000E9680D0000E9FA000000E9F5000000E9F0000000E9EB000000E9E6000000E9AD0900', &
+    '00E9AD090000E9B1090000E9C5090000E9030A0000E9AC080000E9C3000000E9DA070000E9D1070000E9B4000000E9AF0000', &
+    '00E9D1010000E906020000E936020000E951020000E9BC020000E9C7020000E9CF020000E907030000E928030000E94D0300', &
+    '00E951030000E995050000E9A1050000E9B9050000E9EE050000E95F000000E95A000000E955000000E903060000E9230600', &
+    '00E92F060000E953060000E971060000E981060000E9F4060000E9F6060000E90E030000E921070000E930070000E9190000', &
+    '00E9C6000000E9F5000000E9F6000000E9BA040000E900000000CC48892425501C4000E88EFFFFFFFF14250010400031C050', &
+    'E889FFFFFF5889C7B8E70000000F05CCE874FFFFFFE874FFFFFFC348893C25A825400048893425B025400048891425B82540', &
+    '00E851FFFFFFBF02000000BE08114000BA34000000B8010000000F05E890FFFFFFE836FFFFFFBF03000000B8E70000000F05', &
+    'CCBF02000000BE001C4000B8E40000000F05F24C0F2A0C25081C4000F2440F590C25F8114000F24C0F2A0425001C4000F245', &
+    '0F58C1C3BF010000004883EC104889E6B8E40000000F05584869C000CA9A3B594801C8488B4C2408488901488B4C241048C7', &
+    '0100CA9A3BC3B801000000C3488B7C2410488B3F488B742418488B36488B542420488B124C8B4424304D8B004C8B4C24384D', &
+    '8B09488B4C2428488B09488B442408488B000F05C3488B7C240848633F488B742410488B54241831DB4809D2741DB8010000', &
+    '000F054883F8FC74EE4809C07E0B4801C34801C64829C2EBDE4889D8C3488B7C240848633F488B742410488B5424184881FA', &
+    '001000007605BA00100000B8000000000F054883F8FC74F34809C0790231C0C3488B7C240848633F488B742410488B36488B', &
+    '542418486312B8080000000F05C3488B7C2408488B742418486336488B44242048630009C0740681CE40020000BAB6010000', &
+    'B8020000000F054809C078385089C74881EC000100004889E6B8050000000F058B5C24184881C40001000081E300F0000081', &
+    'FB00400000587401C389C7B8030000000F0548C7C0FFFFFFFFC3488B7C240848633FB8030000000F05C3488B7C2408B85700', &
+    '00000F05C3488B7C24084881EC000100004889E6B8040000000F058B5C24184881C4000100004809C0751481E300F0000081', &
+    'FB004000007406B801000000C331C0C3488B7C240848633F31F6BA01000000B8080000000F054809C0780A4889C6B84D0000', &
+    '000F05C3488B7C240848633FBE015400004883EC404889E2B8100000000F054883C4404883F8014819C048F7D8C3488B4424', &
+    '08486300C3488B442408486300E938FDFFFF488B1425501C4000488B0A488B4208488B7C240848890748C7470800000000E3', &
+    '14488B34CA48FFC6807EFF0075F74829C648897708C35356574983F820730641B8200000004983C00F4983E0F04C89C048C1', &
+    'E8200F85D1000000498D40FF480FBDC88D1C8D0000000083E90248D3E883E00301C34C8D400549D3E0B9E8030000488B04DD', &
+    '881C40004809C0742C488B481048890CDD881C40004981F80000020072084C290425801C4000C704256C1C4000000000005F', &
+    '5E5BC34981F800000200734C488B0425701C40004C01C0483B0425781C4000771048890425701C40004C29C0488918EBC3BE', &
+    '00001000E83E0000004809C07414488D880000100048890C25781C40004C01C0EBCD31C0EB9CC704256C1C4000000000004C', &
+    '89C6E80E0000004809C07405488918EB8A31C0EB86415031FFBA03000000B92200000049C7C0FFFFFFFF4531C9B809000000', &
+    '0F054158C353498B1889D9C1E90283E90289D883E00383C00548D3E0483D000002007214488B0C25801C40004801C14881F9', &
+    '000000107738B9E80300005058488B0CDD881C4000498948104C8904DD881C4000483D00000200720848010425801C4000C7', &
+    '04256C1C4000000000005BC356574C89C74889C6B80B0000000F055F5E5BC3488B4424088B0C252C10400048894810488B0C', &
+    '25A825400048894808E319488B0C25B0254000488908488B0C25B825400048894828EB0C488B4C24F84889084889602848C7', &
+    '40181000000048C7404810000000488B0C25501C40004889482048894850C348C7401000000000C3488B442408488B4C2410', &
+    '488B09488908C3488B442408488B4C2418488B09488908488B4C2420488B0948894808C3488B7C2408488B4C241048630948', &
+    '8B5C24188B1B488B7424208B368B07480FAFC34801F089074889C648C1EE204883C70448FFC975E54863C6C3488B7C240848', &
+    '8B4C2410486309488B5C24188B1B31D28B448FFCF7F389448FFC48FFC975F14863C2C3488B442408488B004989C04983C010', &
+    'E855FDFFFF4809C0740BC7400C000000004883C010C3488B442408488B004C8D40F0E94EFEFFFF488B7C2408488B3F488B74', &
+    '2410488B36488B4C2418488B0989CA48C1E903F348A589D183E107F3A4C3488B7C2408488B3F488B4C2410488B0931C089CA', &
+    '48C1E903F348AB89D183E107F3AAC3488B442408488B00488B4C2410488B0951FFD059C3488B7C2408488B3F488B74241048', &
+    '8B36488B5C2418488B1B4C8B4424204D8B00488B542428488B124C8B4C24304D8B094809DB7E204983F804741B4983F80874', &
+    '2556574C89C1F3A45F5E4C01CE4801D748FFCB75ECC38B0689074C01CE4801D748FFCB75F1C3488B064889074C01CE4801D7', &
+    '48FFCB75EFC3BA04000000EB05BA08000000488B442408488B4C2410488B094889084829D14889480848C740100100000048', &
+    '8B4C24184863094889481848895020C3488B542408488B1289D181F1D3C0175A894AFCC3488B442408C3B301EB02B3004809', &
+    'C0792D48F7D8F2440F100C2518104000F2450F5EC866450F28C184DB7412F2450F5AC0F3450F5AC0EB06B301EB02B300F244', &
+    '0F100C25181040004889C14809C0790348F7D848D1E87313F2450F59C884DB740AF2450F5AC9F3450F5AC94809C07415F245', &
+    '0F59C084DB74DAF2450F5AC0F3450F5AC0EBCE4809C97910F2440F10042518104000F2450F5EC1C366450F28C1C3F2410F2C', &
+    'C04863C0C3B901000000EB0CB902000000EB05B903000000E8110000004863C84839C17408B8000000804863C0C3F2490F2C', &
+    'C067E338F24C0F2AC883F902742F7735F2450F5CC1F2440F100C25F011400066450F2EC17A16732466440F570C2540104000', &
+    '66450F2EC1770348FFC8C366450F2EC877F5C366450F2EC176F048FFC0C331C9EB05B90100000066450F28C866440F540C25', &
+    '5010400066440F2E0C25001240007A2D732B50F2440F110424E87AFFFFFFF2440F100424488D64240866440F540425401040', &
+    '00F24C0F2AC866450F56C1C389C3B80100000009C9792383FB01741283FBFF750EF6C1017408B8FFFFFFFF4863C0C331C009', &
+    'DB75F931D2F7F3C3D1E973030FAFC309C974050FAFDBEBF04863C0C3480FAFC1C3489948F7F94889D1C34889CB489948F7F9', &
+    '4889D04809C074084831DA79034801D8C34889C3B8010000004809C979224883FB01740E4883FBFF7509F6C101740348F7D8', &
+    'C331C04809DB75F831D248F7F3C348D1E97304480FAFC34809C974E4480FAFDBEBEC09C9780983F940730F48D3E0C3F7D983', &
+    'F940730448D3E8C331C0C34839D176034889D14829CA4889F84829F04839C8730B4C8D040FF3A44C89C7EB294883F9107713', &
+    'E3218A0648FFC6880748FFC748FFC975F1EB1089C883E00748C1E903F348A589C1F3A4B8202020204883FA40770E4883EA04', &
+    '720E89074883C704EBF24889D1F3AAC34883C204740A880748FFC748FFCA75F6C3B8200000004189C04889CB4809D3742AE3', &
+    '090FB60648FFC648FFC94809D2740A440FB60748FFC748FFCA4439C074D1B801000000770348F7D8C331C0C34883C0074883', &
+    'E0F8488B0C2510104000488D1401483B1425381C4000770C48891425101040004889C8C3504883C018483D000001007305B8', &
+    '0000010050E871FBFFFF594809C07447488B1425301C4000488910488B14251010400048895008488B1425381C4000488950', &
+    '1048890425301C40004801C148890C25381C40004883C018594801C148890C2510104000C3B80200000031C9E9A5F3FFFF48', &
+    '8B0C25301C4000E31B488D51184839D07213483B0425381C400077094889042510104000C348833900750948891425101040', &
+    '00C350488B0148890425301C4000488B41084889042510104000488B411048890425381C40004889C8E8DCFAFFFF58EB9C48', &
+    '09D27E0D807C10FF20750548FFCA75F4C331D2C352504889D0E8E2FEFFFF5E5A4889C74889D1F3A4C3E8E6FFFFFF504889C7', &
+    '4889C64889D1E30F803E20750848FFC648FFC9EBF1F3A4488B0424488D0C104829F9B020F3AA58C35250E89EFFFFFF4889D3', &
+    '488B442408E892FEFFFF5E5A504889C74889D14829D9B020F3AA4889D9F3A458C34809C9790231C94889C64889CB524889D0', &
+    '480FAFC150E860FEFFFF5A41594989F0504889C748FFCB780A4C89C64C89C9F3A4EBF158C34889C34889CE31D24803500848', &
+    '83C01048FFC975F3524889D0E827FEFFFF5A4989F0504889C7488B33488B4B08F3A44883C31049FFC875EE58C34883380074', &
+    '11483B4808750B488B384889CAE93DFDFFFF4889C3514889C8E89BF9FFFF594809C00F846DFEFFFF48894B084889C7F3A448', &
+    '8B134889034809D274084889D0E99AF9FFFFC3488B10B8050000004809D27414FFC089D181F1D3C0175A394AFC750531C089', &
+    '42FCC3488B104809D27438483B137533E32B488B5018483B531875274809D2742248FFCA740A488B5020483B532075134883', &
+    'C0184883C31848FFC975D5B801000000C331C0C3488B08E31248C700000000004889C8E820F9FFFF31C0C3B803000000C348', &
+    '09C07504488903C34889C64889DF488B164889174C8B46184C894718488B47104D09C07509B801000000488947104C8B4620', &
+    '4C894720490FAFC04829C24883C6184883C71848FFC975CA48895308C3488B5018483B531875104883C0184883C31848FFC9', &
+    '75E931C0C3B804000000C3000000000000000000000000000000000000000000000000000000000000000000000000000000' ]
+  character(len=100), parameter :: rtb_hex(144) = [rtb_1]
   integer, parameter :: arm_size = 8187
   character(len=100), parameter, private :: arm_1(164) = [ &
     '000000000000000000000000000000000000000000000000000000000000F03F000000000000000000000000000000000000', &
@@ -4104,6 +4251,455 @@ module m_blob
 'erfc_scaled4 = real(erfc_scaled8(real(x, kind=8)), kind=4)', & 
 'end function erfc_scaled4', & 
 'end module enfor_erf', & 
+'!@! sind cosd tand asind acosd atand atan2d sinpi cospi tanpi asinpi acospi atanpi atan2pi', & 
+'module enfor_degrees', & 
+'implicit none', & 
+'private', & 
+'public :: sind, cosd, tand, asind, acosd, atand, atan2d, &', & 
+'sinpi, cospi, tanpi, asinpi, acospi, atanpi, atan2pi', & 
+'public :: sind8, cosd8, tand8, asind8, acosd8, atand8, atan2d8, &', & 
+'sinpi8, cospi8, tanpi8, asinpi8, acospi8, atanpi8, atan2pi8', & 
+'interface sind', & 
+'module procedure sind8, sind4', & 
+'end interface sind', & 
+'interface cosd', & 
+'module procedure cosd8, cosd4', & 
+'end interface cosd', & 
+'interface tand', & 
+'module procedure tand8, tand4', & 
+'end interface tand', & 
+'interface asind', & 
+'module procedure asind8, asind4', & 
+'end interface asind', & 
+'interface acosd', & 
+'module procedure acosd8, acosd4', & 
+'end interface acosd', & 
+'interface atand', & 
+'module procedure atand8, atand4, atan2d8, atan2d4', & 
+'end interface atand', & 
+'interface atan2d', & 
+'module procedure atan2d8, atan2d4', & 
+'end interface atan2d', & 
+'interface sinpi', & 
+'module procedure sinpi8, sinpi4', & 
+'end interface sinpi', & 
+'interface cospi', & 
+'module procedure cospi8, cospi4', & 
+'end interface cospi', & 
+'interface tanpi', & 
+'module procedure tanpi8, tanpi4', & 
+'end interface tanpi', & 
+'interface asinpi', & 
+'module procedure asinpi8, asinpi4', & 
+'end interface asinpi', & 
+'interface acospi', & 
+'module procedure acospi8, acospi4', & 
+'end interface acospi', & 
+'interface atanpi', & 
+'module procedure atanpi8, atanpi4, atan2pi8, atan2pi4', & 
+'end interface atanpi', & 
+'interface atan2pi', & 
+'module procedure atan2pi8, atan2pi4', & 
+'end interface atan2pi', & 
+'integer(8), parameter :: UPPER = -134217728_8', & 
+'integer, parameter :: DEGREES = 1, HALVES = 2', & 
+'real(8), parameter :: QUARTER(2) = [90.0d0, 0.5d0]', & 
+'real(8), parameter :: RAD_H(2) = [0.017453292519943295d0, 3.141592653589793d0]', & 
+'real(8), parameter :: RAD_L(2) = [2.9486522708701687d-19, 1.2246467991473532d-16]', & 
+'real(8), parameter :: UNIT_H(2) = [57.29577951308232d0, 0.3183098861837907d0]', & 
+'real(8), parameter :: UNIT_L(2) = [-1.9878495670576283d-15, -1.9678676675182486d-17]', & 
+'real(8), parameter :: LARGE = 1.6069380442589903d60', & 
+'real(8), parameter :: SIXTH_H = -0.16666666666666666d0, SIXTH_L = -9.25185853854297d-18', & 
+'real(8), parameter :: SIN_C(0:6) = [ &', & 
+'0.008333333333333333d0, -0.0001984126984126984d0, 2.7557319223984486d-06, -2.5052108384076068d-08, &', & 
+'1.6059043204736984d-10, -7.647013519747852d-13, 2.7937467411906347d-15]', & 
+'real(8), parameter :: COS_C(0:6) = [ &', & 
+'0.041666666666666664d0, -0.0013888888888888887d0, 2.4801587301584632d-05, -2.755731922139249d-07, &', & 
+'2.0876755787492604d-09, -1.1470460319209511d-11, 4.745838412531023d-14]', & 
+'contains', & 
+'elemental real(8) function rest(a, b, p) result(r)', & 
+'real(8), intent(in) :: a, b, p', & 
+'real(8) :: ah, bh', & 
+'ah = transfer(iand(transfer(a, 0_8), UPPER), 0.0d0)', & 
+'bh = transfer(iand(transfer(b, 0_8), UPPER), 0.0d0)', & 
+'r = (((ah * bh - p) + ah * (b - bh)) + (a - ah) * bh) + (a - ah) * (b - bh)', & 
+'end function rest', & 
+'elemental real(8) function tiny_product(x, h, l) result(r)', & 
+'real(8), intent(in) :: x, h, l', & 
+'real(8) :: y', & 
+'y = x * LARGE', & 
+'r = y * h', & 
+'r = (r + (rest(y, h, r) + y * l)) / LARGE', & 
+'end function tiny_product', & 
+'elemental subroutine wave(r, u, s, sl, c, cl)', & 
+'real(8), intent(in) :: r', & 
+'integer, intent(in) :: u', & 
+'real(8), intent(out) :: s, sl, c, cl', & 
+'real(8) :: h, l, z, zl, q, ql, t, tl', & 
+'h = r * RAD_H(u)', & 
+'l = rest(r, RAD_H(u), h) + r * RAD_L(u)', & 
+'z = h * h', & 
+'zl = rest(h, h, z) + 2 * h * l', & 
+'q = z * h', & 
+'ql = rest(z, h, q) + (zl * h + z * l)', & 
+'t = q * SIXTH_H', & 
+'tl = rest(q, SIXTH_H, t) + (q * SIXTH_L + ql * SIXTH_H)', & 
+'q = q * z * (SIN_C(0) + z * (SIN_C(1) + z * (SIN_C(2) + z * (SIN_C(3) + z * (SIN_C(4) + z * (SIN_C(5) &', & 
+'+ z * SIN_C(6)))))))', & 
+'q = q + (tl + l)', & 
+'s = h + t', & 
+'sl = ((h - s) + t) + q', & 
+'q = z * z * (COS_C(0) + z * (COS_C(1) + z * (COS_C(2) + z * (COS_C(3) + z * (COS_C(4) + z * (COS_C(5) &', & 
+'+ z * COS_C(6)))))))', & 
+'q = q - 0.5d0 * zl', & 
+'c = 1 - 0.5d0 * z', & 
+'cl = ((1 - c) - 0.5d0 * z) + q', & 
+'end subroutine wave', & 
+'elemental subroutine turn(x, u, s, sl, c, cl)', & 
+'real(8), intent(in) :: x', & 
+'integer, intent(in) :: u', & 
+'real(8), intent(out) :: s, sl, c, cl', & 
+'real(8) :: r, h', & 
+'integer :: n', & 
+'sl = 0', & 
+'cl = 0', & 
+'if (.not. abs(x) <= huge(x)) then', & 
+'s = x - x', & 
+'c = s', & 
+'return', & 
+'end if', & 
+'r = mod(x, 4 * QUARTER(u))', & 
+'n = nint(r / QUARTER(u))', & 
+'r = r - n * QUARTER(u)', & 
+'if (r == 0) then', & 
+'s = sign(0.0d0, x)', & 
+'c = 1', & 
+'else if (abs(r) < 1.0d-100) then', & 
+'s = tiny_product(r, RAD_H(u), RAD_L(u))', & 
+'c = 1', & 
+'else', & 
+'call wave(r, u, s, sl, c, cl)', & 
+'end if', & 
+'n = iand(n, 3)', & 
+'if (iand(n, 1) /= 0) then', & 
+'h = s', & 
+'s = c', & 
+'c = -h', & 
+'h = sl', & 
+'sl = cl', & 
+'cl = -h', & 
+'end if', & 
+'if (n >= 2) then', & 
+'s = -s', & 
+'sl = -sl', & 
+'c = -c', & 
+'cl = -cl', & 
+'end if', & 
+'if (r == 0) then', & 
+'if (s == 0) s = sign(0.0d0, x)', & 
+'if (c == 0) c = 0', & 
+'end if', & 
+'end subroutine turn', & 
+'elemental real(8) function sine(x, u) result(r)', & 
+'real(8), intent(in) :: x', & 
+'integer, intent(in) :: u', & 
+'real(8) :: s, sl, c, cl', & 
+'call turn(x, u, s, sl, c, cl)' ]  
+  character(len=120), parameter, private :: source_4(200) = [character(len=120) :: &
+'r = s', & 
+'if (sl /= 0) r = s + sl', & 
+'end function sine', & 
+'elemental real(8) function cosine(x, u) result(r)', & 
+'real(8), intent(in) :: x', & 
+'integer, intent(in) :: u', & 
+'real(8) :: s, sl, c, cl', & 
+'call turn(x, u, s, sl, c, cl)', & 
+'r = c', & 
+'if (cl /= 0) r = c + cl', & 
+'end function cosine', & 
+'elemental real(8) function tangent(x, u) result(r)', & 
+'real(8), intent(in) :: x', & 
+'integer, intent(in) :: u', & 
+'real(8) :: s, sl, c, cl, h, p', & 
+'call turn(x, u, s, sl, c, cl)', & 
+'if (sl == 0 .and. cl == 0) then', & 
+'r = s / c', & 
+'return', & 
+'end if', & 
+'h = c + cl', & 
+'cl = (c - h) + cl', & 
+'c = h', & 
+'h = s + sl', & 
+'sl = (s - h) + sl', & 
+'s = h', & 
+'r = s / c', & 
+'p = r * c', & 
+'r = r + ((sl - r * cl) - rest(r, c, p) + (s - p)) / c', & 
+'end function tangent', & 
+'elemental subroutine arc(x, xl, u, r, rl)', & 
+'real(8), intent(in) :: x, xl', & 
+'integer, intent(in) :: u', & 
+'real(8), intent(out) :: r, rl', & 
+'real(8) :: s, sl, c, cl', & 
+'r = asin(x) * UNIT_H(u)', & 
+'call wave(r, u, s, sl, c, cl)', & 
+'rl = ((x - s) + (xl - sl)) / c * UNIT_H(u)', & 
+'end subroutine arc', & 
+'elemental subroutine half_arc(x, u, r, rl)', & 
+'real(8), intent(in) :: x', & 
+'integer, intent(in) :: u', & 
+'real(8), intent(out) :: r, rl', & 
+'real(8) :: t, h, l, p', & 
+'t = 0.5d0 * (1 - x)', & 
+'r = 0', & 
+'rl = 0', & 
+'if (t == 0) return', & 
+'h = sqrt(t)', & 
+'p = h * h', & 
+'l = ((t - p) - rest(h, h, p)) / (2 * h)', & 
+'call arc(h, l, u, r, rl)', & 
+'end subroutine half_arc', & 
+'elemental real(8) function together(a, b, bl) result(r)', & 
+'real(8), intent(in) :: a, b, bl', & 
+'r = a + b', & 
+'r = r + (((a - r) + b) + bl)', & 
+'end function together', & 
+'elemental real(8) function arc_sine(x, u) result(r)', & 
+'real(8), intent(in) :: x', & 
+'integer, intent(in) :: u', & 
+'real(8) :: a, h, l', & 
+'a = abs(x)', & 
+'if (a < 1.0d-100) then', & 
+'r = x', & 
+'if (x /= 0) r = tiny_product(x, UNIT_H(u), UNIT_L(u))', & 
+'return', & 
+'else if (a <= 0.5d0) then', & 
+'call arc(a, 0.0d0, u, h, l)', & 
+'r = h + l', & 
+'else if (a <= 1) then', & 
+'call half_arc(a, u, h, l)', & 
+'r = together(QUARTER(u), -2 * h, -2 * l)', & 
+'else', & 
+'r = (x - x) / (x - x)', & 
+'end if', & 
+'r = sign(r, x)', & 
+'end function arc_sine', & 
+'elemental real(8) function arc_cosine(x, u) result(r)', & 
+'real(8), intent(in) :: x', & 
+'integer, intent(in) :: u', & 
+'real(8) :: a, h, l', & 
+'a = abs(x)', & 
+'if (a < 1.0d-100) then', & 
+'r = QUARTER(u)', & 
+'else if (a <= 0.5d0) then', & 
+'call arc(a, 0.0d0, u, h, l)', & 
+'if (x > 0) then', & 
+'r = together(QUARTER(u), -h, -l)', & 
+'else', & 
+'r = together(QUARTER(u), h, l)', & 
+'end if', & 
+'else if (a <= 1) then', & 
+'call half_arc(a, u, h, l)', & 
+'if (x > 0) then', & 
+'r = 2 * (h + l)', & 
+'else', & 
+'r = together(2 * QUARTER(u), -2 * h, -2 * l)', & 
+'end if', & 
+'else', & 
+'r = (x - x) / (x - x)', & 
+'end if', & 
+'end function arc_cosine', & 
+'elemental real(8) function arc_tangent(y, x, u) result(r)', & 
+'real(8), intent(in) :: y, x', & 
+'integer, intent(in) :: u', & 
+'real(8) :: a, b, h, l, q, ql, s, sl, c, cl, p', & 
+'a = abs(y)', & 
+'b = abs(x)', & 
+'if (a /= a .or. b /= b) then', & 
+'r = a + b', & 
+'return', & 
+'end if', & 
+'if (a > huge(a)) then', & 
+'a = 1', & 
+'if (b <= huge(b)) b = 0', & 
+'end if', & 
+'if (b > huge(b)) then', & 
+'b = 1', & 
+'if (abs(y) <= huge(a)) a = 0', & 
+'end if', & 
+'if (max(a, b) > 1.0d200) then', & 
+'a = a / LARGE', & 
+'b = b / LARGE', & 
+'else if (max(a, b) < 1.0d-200) then', & 
+'a = a * LARGE', & 
+'b = b * LARGE', & 
+'end if', & 
+'h = min(a, b)', & 
+'l = max(a, b)', & 
+'if (h == 0) then', & 
+'r = 0', & 
+'if (a > b) r = QUARTER(u)', & 
+'if (a <= b .and. sign(1.0d0, x) < 0) r = 2 * QUARTER(u)', & 
+'r = sign(r, y)', & 
+'return', & 
+'end if', & 
+'q = h / l', & 
+'if (q < 1.0d-60) then', & 
+'r = QUARTER(u)', & 
+'if (a < b .and. x < 0) r = 2 * r', & 
+'if (a < b .and. x > 0) then', & 
+'if (abs(y) < 1.0d50 .and. abs(x) < 1.0d200 .and. abs(x) > 1.0d-200) then', & 
+'h = abs(y) * LARGE', & 
+'l = abs(x)', & 
+'else if (h < 1.0d50) then', & 
+'h = h * LARGE', & 
+'else', & 
+'h = h / l', & 
+'r = sign(h * UNIT_H(u), y)', & 
+'return', & 
+'end if', & 
+'q = h / l', & 
+'p = q * l', & 
+'ql = ((h - p) - rest(q, l, p)) / l', & 
+'p = q * UNIT_H(u)', & 
+'r = (p + (rest(q, UNIT_H(u), p) + (q * UNIT_L(u) + ql * UNIT_H(u)))) / LARGE', & 
+'end if', & 
+'r = sign(r, y)', & 
+'return', & 
+'end if', & 
+'p = q * l', & 
+'ql = ((h - p) - rest(q, l, p)) / l', & 
+'r = atan(q) * UNIT_H(u)', & 
+'call wave(r, u, s, sl, c, cl)', & 
+'p = q * c', & 
+'p = (((p - s) + rest(q, c, p)) + ((q * cl + ql * c) - sl)) * c * UNIT_H(u)', & 
+'if (a <= b) then', & 
+'if (x > 0) then', & 
+'r = r + p', & 
+'else', & 
+'r = together(2 * QUARTER(u), -r, -p)', & 
+'end if', & 
+'else if (x > 0) then', & 
+'r = together(QUARTER(u), -r, -p)', & 
+'else', & 
+'r = together(QUARTER(u), r, p)', & 
+'end if', & 
+'r = sign(r, y)', & 
+'end function arc_tangent', & 
+'elemental real(8) function sind8(x)', & 
+'real(8), intent(in) :: x', & 
+'sind8 = sine(x, DEGREES)', & 
+'end function sind8', & 
+'elemental real(4) function sind4(x)', & 
+'real(4), intent(in) :: x', & 
+'sind4 = real(sind8(real(x, kind=8)), kind=4)', & 
+'end function sind4', & 
+'elemental real(8) function cosd8(x)', & 
+'real(8), intent(in) :: x', & 
+'cosd8 = cosine(x, DEGREES)', & 
+'end function cosd8', & 
+'elemental real(4) function cosd4(x)', & 
+'real(4), intent(in) :: x', & 
+'cosd4 = real(cosd8(real(x, kind=8)), kind=4)', & 
+'end function cosd4', & 
+'elemental real(8) function tand8(x)', & 
+'real(8), intent(in) :: x', & 
+'tand8 = tangent(x, DEGREES)', & 
+'end function tand8' ]  
+  character(len=120), parameter, private :: source_5(200) = [character(len=120) :: &
+'elemental real(4) function tand4(x)', & 
+'real(4), intent(in) :: x', & 
+'tand4 = real(tand8(real(x, kind=8)), kind=4)', & 
+'end function tand4', & 
+'elemental real(8) function asind8(x)', & 
+'real(8), intent(in) :: x', & 
+'asind8 = arc_sine(x, DEGREES)', & 
+'end function asind8', & 
+'elemental real(4) function asind4(x)', & 
+'real(4), intent(in) :: x', & 
+'asind4 = real(asind8(real(x, kind=8)), kind=4)', & 
+'end function asind4', & 
+'elemental real(8) function acosd8(x)', & 
+'real(8), intent(in) :: x', & 
+'acosd8 = arc_cosine(x, DEGREES)', & 
+'end function acosd8', & 
+'elemental real(4) function acosd4(x)', & 
+'real(4), intent(in) :: x', & 
+'acosd4 = real(acosd8(real(x, kind=8)), kind=4)', & 
+'end function acosd4', & 
+'elemental real(8) function atand8(x)', & 
+'real(8), intent(in) :: x', & 
+'atand8 = arc_tangent(x, 1.0d0, DEGREES)', & 
+'end function atand8', & 
+'elemental real(4) function atand4(x)', & 
+'real(4), intent(in) :: x', & 
+'atand4 = real(atand8(real(x, kind=8)), kind=4)', & 
+'end function atand4', & 
+'elemental real(8) function atan2d8(y, x)', & 
+'real(8), intent(in) :: y, x', & 
+'atan2d8 = arc_tangent(y, x, DEGREES)', & 
+'end function atan2d8', & 
+'elemental real(4) function atan2d4(y, x)', & 
+'real(4), intent(in) :: y, x', & 
+'atan2d4 = real(atan2d8(real(y, kind=8), real(x, kind=8)), kind=4)', & 
+'end function atan2d4', & 
+'elemental real(8) function sinpi8(x)', & 
+'real(8), intent(in) :: x', & 
+'sinpi8 = sine(x, HALVES)', & 
+'end function sinpi8', & 
+'elemental real(4) function sinpi4(x)', & 
+'real(4), intent(in) :: x', & 
+'sinpi4 = real(sinpi8(real(x, kind=8)), kind=4)', & 
+'end function sinpi4', & 
+'elemental real(8) function cospi8(x)', & 
+'real(8), intent(in) :: x', & 
+'cospi8 = cosine(x, HALVES)', & 
+'end function cospi8', & 
+'elemental real(4) function cospi4(x)', & 
+'real(4), intent(in) :: x', & 
+'cospi4 = real(cospi8(real(x, kind=8)), kind=4)', & 
+'end function cospi4', & 
+'elemental real(8) function tanpi8(x)', & 
+'real(8), intent(in) :: x', & 
+'tanpi8 = tangent(x, HALVES)', & 
+'end function tanpi8', & 
+'elemental real(4) function tanpi4(x)', & 
+'real(4), intent(in) :: x', & 
+'tanpi4 = real(tanpi8(real(x, kind=8)), kind=4)', & 
+'end function tanpi4', & 
+'elemental real(8) function asinpi8(x)', & 
+'real(8), intent(in) :: x', & 
+'asinpi8 = arc_sine(x, HALVES)', & 
+'end function asinpi8', & 
+'elemental real(4) function asinpi4(x)', & 
+'real(4), intent(in) :: x', & 
+'asinpi4 = real(asinpi8(real(x, kind=8)), kind=4)', & 
+'end function asinpi4', & 
+'elemental real(8) function acospi8(x)', & 
+'real(8), intent(in) :: x', & 
+'acospi8 = arc_cosine(x, HALVES)', & 
+'end function acospi8', & 
+'elemental real(4) function acospi4(x)', & 
+'real(4), intent(in) :: x', & 
+'acospi4 = real(acospi8(real(x, kind=8)), kind=4)', & 
+'end function acospi4', & 
+'elemental real(8) function atanpi8(x)', & 
+'real(8), intent(in) :: x', & 
+'atanpi8 = arc_tangent(x, 1.0d0, HALVES)', & 
+'end function atanpi8', & 
+'elemental real(4) function atanpi4(x)', & 
+'real(4), intent(in) :: x', & 
+'atanpi4 = real(atanpi8(real(x, kind=8)), kind=4)', & 
+'end function atanpi4', & 
+'elemental real(8) function atan2pi8(y, x)', & 
+'real(8), intent(in) :: y, x', & 
+'atan2pi8 = arc_tangent(y, x, HALVES)', & 
+'end function atan2pi8', & 
+'elemental real(4) function atan2pi4(y, x)', & 
+'real(4), intent(in) :: y, x', & 
+'atan2pi4 = real(atan2pi8(real(y, kind=8), real(x, kind=8)), kind=4)', & 
+'end function atan2pi4', & 
+'end module enfor_degrees', & 
 '!@! gamma log_gamma', & 
 'module enfor_gamma', & 
 'implicit none', & 
@@ -4210,7 +4806,8 @@ module m_blob
 'end subroutine parts', & 
 'elemental real(8) function gamma8(x) result(r)', & 
 'real(8), intent(in) :: x', & 
-'real(8) :: h, l, s', & 
+'real(8) :: h, l, s' ]  
+  character(len=120), parameter, private :: source_6(200) = [character(len=120) :: &
 'if (x /= x) then', & 
 'r = x', & 
 'else if (x > 171.624376956302725d0) then', & 
@@ -4257,8 +4854,7 @@ module m_blob
 'real(8) :: t, p, h, l, u', & 
 'integer :: i', & 
 'if (x < 0.25d0) then', & 
-'p = LOG1_C(19)' ]  
-  character(len=120), parameter, private :: source_4(200) = [character(len=120) :: &
+'p = LOG1_C(19)', & 
 'do i = 18, 0, -1', & 
 'p = p * x + LOG1_C(i)', & 
 'end do', & 
@@ -4411,7 +5007,8 @@ module m_blob
 '-4.496960904120556d-07, 4.248833090079835d-08, 3.499501922907259d-09, &', & 
 '-3.261421621969991d-10, -1.952414072346264d-11, 1.7712818192588376d-12, &', & 
 '8.18907460068743d-14, -0.062079675532553336d0, 0.021330087572234088d0, &', & 
-'0.025222541155667372d0, -0.007788367738184034d0, -0.0006549779978127898d0, &', & 
+'0.025222541155667372d0, -0.007788367738184034d0, -0.0006549779978127898d0, &' ]  
+  character(len=120), parameter, private :: source_7(200) = [character(len=120) :: &
 '0.000303026848653195d0, 4.756406201772493d-06, -5.367866525766467d-06, &', & 
 '2.918346871258369d-08, 5.664692418738167d-08, -8.094708983816296d-10, &', & 
 '-4.0265012482344046d-10, 7.416661089656344d-12, 2.064737225104772d-12, &', & 
@@ -4458,8 +5055,7 @@ module m_blob
 '3.4522092794388685d-11, -1.9881741315447175d-13, -1.250379522050685d-13, &', & 
 '-3.356771669067147d-15, 1.056509518197549d-15, 0.11731328614820863d0, 0.25912851048611624d0, &', & 
 '-0.07593187710651207d0, -0.0390455468081785d0, 0.007353005434292563d0, &', & 
-'0.001674169274794465d0, -0.00025758322586167716d0, -3.3765964648351344d-05, &' ]  
-  character(len=120), parameter, private :: source_5(200) = [character(len=120) :: &
+'0.001674169274794465d0, -0.00025758322586167716d0, -3.3765964648351344d-05, &', & 
 '4.552945683184067d-06, 4.063693277787569d-07, -4.932895337068764d-08, &', & 
 '-3.2337215810881965d-09, 3.5846275746298646d-10, 1.877198938896682d-11, &', & 
 '-1.9246841812327217d-12, -7.746762788319518d-14, 7.240670197514894d-15, &', & 
@@ -4612,7 +5208,8 @@ module m_blob
 'else if (x < 8) then', & 
 'k = int(x)', & 
 'r = value(Y0_C, 18 * (k - 2), 17, x - (k + 0.5d0))', & 
-'else if (x >= 8) then', & 
+'else if (x >= 8) then' ]  
+  character(len=120), parameter, private :: source_8(200) = [character(len=120) :: &
 'call wave(0, x, a, r)', & 
 'else', & 
 'r = x', & 
@@ -4659,8 +5256,7 @@ module m_blob
 'do i = 1, m - 1', & 
 'g = (2 * i / a) * r - f', & 
 'f = r', & 
-'r = g' ]  
-  character(len=120), parameter, private :: source_6(200) = [character(len=120) :: &
+'r = g', & 
 'end do', & 
 'else if (a < 1.0d-8) then', & 
 'r = 1', & 
@@ -4813,7 +5409,8 @@ module m_blob
 's = 16 * $N', & 
 'do while (s > 0)', & 
 'if (ishft(k, s) /= 0) then', & 
-'k = ishft(k, s)', & 
+'k = ishft(k, s)' ]  
+  character(len=120), parameter, private :: source_9(200) = [character(len=120) :: &
 'n = n - s', & 
 'end if', & 
 's = s / 2', & 
@@ -4860,8 +5457,7 @@ module m_blob
 'module enfor_model', & 
 'implicit none', & 
 'private', & 
-'public :: exponent, fraction, scale, set_exponent, nearest, spacing, rrspacing' ]  
-  character(len=120), parameter, private :: source_7(200) = [character(len=120) :: &
+'public :: exponent, fraction, scale, set_exponent, nearest, spacing, rrspacing', & 
 '!repeat real(4) real(8)', & 
 'public :: exponent$N, fraction$N, scale$N, set_exponent$N, spacing$N, rrspacing$N', & 
 '!end repeat', & 
@@ -5014,7 +5610,8 @@ module m_blob
 'end function next8', & 
 '!repeat real(4) real(8)', & 
 'elemental real(4) function nearest1$N(x, s) result(r)', & 
-'real(4), intent(in) :: x', & 
+'real(4), intent(in) :: x' ]  
+  character(len=120), parameter, private :: source_10(200) = [character(len=120) :: &
 '$T, intent(in) :: s', & 
 'r = next4(x, sign(1.0, real(s, kind=4)) > 0)', & 
 'end function nearest1$N', & 
@@ -5061,8 +5658,7 @@ module m_blob
 'module procedure out$2_i4, out$2_i8, out$2_r4, out$2_r8', & 
 'end interface out_of_range', & 
 '!end repeat', & 
-'interface out_of_range' ]  
-  character(len=120), parameter, private :: source_8(200) = [character(len=120) :: &
+'interface out_of_range', & 
 'module procedure out3, out4', & 
 'end interface out_of_range', & 
 'contains', & 
@@ -5215,7 +5811,8 @@ module m_blob
 'else', & 
 'r(j) = $1$2_1(array(j,:))', & 
 'end if', & 
-'end do', & 
+'end do' ]  
+  character(len=120), parameter, private :: source_11(200) = [character(len=120) :: &
 'end function $1$2_2d', & 
 'pure function $1$2_3d(array, dim, mask) result(r)', & 
 'integer($2), intent(in) :: array(:,:,:)', & 
@@ -5262,8 +5859,7 @@ module m_blob
 'parity2 = iand(count(mask, kind=$IX), 1_$IX) == 1', & 
 'end function parity2', & 
 'pure logical function parity3(mask)', & 
-'logical, intent(in) :: mask(:,:,:)' ]  
-  character(len=120), parameter, private :: source_9(200) = [character(len=120) :: &
+'logical, intent(in) :: mask(:,:,:)', & 
 'parity3 = iand(count(mask, kind=$IX), 1_$IX) == 1', & 
 'end function parity3', & 
 'pure logical function parity1d(mask, dim)', & 
@@ -5416,7 +6012,8 @@ module m_blob
 'if (.not. mask(i)) cycle', & 
 'end if', & 
 'if (k > 0) then', & 
-'if (.not. (array(i) $2 v .or. (last .and. .not. v $2 array(i)) .or. (v /= v .and. .not. last))) cycle', & 
+'if (.not. (array(i) $2 v .or. (last .and. .not. v $2 array(i)) .or. (v /= v .and. .not. last))) cycle' ]  
+  character(len=120), parameter, private :: source_12(200) = [character(len=120) :: &
 'if (array(i) /= array(i)) cycle', & 
 'end if', & 
 'k = i', & 
@@ -5463,8 +6060,7 @@ module m_blob
 'k(:,j) = $1$4_2(array(:,:,j), back=back)', & 
 'end if', & 
 'if (k(1,j) > 0) v(j) = array(k(1,j), k(2,j), j)', & 
-'end do' ]  
-  character(len=120), parameter, private :: source_10(200) = [character(len=120) :: &
+'end do', & 
 'r = 0', & 
 'j = $1$4_0(v, k(1,:) > 0, back)', & 
 'if (j > 0) r = [k(1,j), k(2,j), j]', & 
@@ -5617,7 +6213,8 @@ module m_blob
 'integer, intent(in) :: dim', & 
 'logical, intent(in), optional :: mask(:,:,:), back', & 
 'integer :: r(merge(size(array, dim=2), size(array, dim=1), dim == 1), &', & 
-'merge(size(array, dim=2), size(array, dim=3), dim == 3)), j', & 
+'merge(size(array, dim=2), size(array, dim=3), dim == 3)), j' ]  
+  character(len=120), parameter, private :: source_13(200) = [character(len=120) :: &
 'if (dim < 1 .or. dim > 3) error stop ''Runtime error: dim is out of range''', & 
 'do j = 1, size(r, dim=2)', & 
 'if (dim == 3) then', & 
@@ -5664,8 +6261,7 @@ module m_blob
 'do i = 1, n - k', & 
 'r(i) = array(i + k)', & 
 'end do', & 
-'do i = n - k + 1, n' ]  
-  character(len=120), parameter, private :: source_11(200) = [character(len=120) :: &
+'do i = n - k + 1, n', & 
 'r(i) = array(i + k - n)', & 
 'end do', & 
 'end function cshift$2_1', & 
@@ -5818,7 +6414,8 @@ module m_blob
 'module procedure unpack$2_1, unpack$2_2, unpack$2_3, unpack$2_1a, unpack$2_2a, unpack$2_3a', & 
 'end interface unpack', & 
 '!end repeat', & 
-'contains', & 
+'contains' ]  
+  character(len=120), parameter, private :: source_14(200) = [character(len=120) :: &
 '!repeat integer(4):1 integer(8):2 real(4):3 real(8):4 logical:5 complex(4):6 complex(8):7', & 
 'pure function pack$2_1(array, mask, vector) result(r)', & 
 '$1, intent(in) :: array(:), vector(:)', & 
@@ -5865,8 +6462,7 @@ module m_blob
 'end do', & 
 'end do', & 
 'end function pack$2_3', & 
-'pure subroutine fill$2(vector, mask, r, n)' ]  
-  character(len=120), parameter, private :: source_12(200) = [character(len=120) :: &
+'pure subroutine fill$2(vector, mask, r, n)', & 
 '$1, intent(in) :: vector(:)', & 
 'logical, intent(in) :: mask(:)', & 
 '$1, intent(inout) :: r(:)', & 
@@ -6019,7 +6615,8 @@ module m_blob
 'r = reduce$2_1(pack(array, mask), operation, identity=identity, ordered=ordered)', & 
 'else', & 
 'r = reduce$2_1(pack(array, .true.), operation, identity=identity, ordered=ordered)', & 
-'end if', & 
+'end if' ]  
+  character(len=120), parameter, private :: source_15(200) = [character(len=120) :: &
 'end function reduce$2_2', & 
 'pure function reduce$2_2d(array, operation, dim, mask, identity, ordered) result(r)', & 
 '$1, intent(in) :: array(:,:)', & 
@@ -6066,8 +6663,7 @@ module m_blob
 'subroutine os_clock(count, rate)', & 
 'integer(8), intent(out) :: count, rate', & 
 'end subroutine os_clock', & 
-'integer(8) function os_syscall(number, a, b, c, d, e, f)' ]  
-  character(len=120), parameter, private :: source_13(200) = [character(len=120) :: &
+'integer(8) function os_syscall(number, a, b, c, d, e, f)', & 
 'integer(8), intent(in) :: number, a, b, c, d, e, f', & 
 'end function os_syscall', & 
 'integer(wp) function os_address(s)', & 
@@ -6220,7 +6816,8 @@ module m_blob
 'if (k == 1) return', & 
 'winter = -clock_time(z, k)', & 
 'r = winter', & 
-'if (k > len(z)) return', & 
+'if (k > len(z)) return' ]  
+  character(len=120), parameter, private :: source_16(200) = [character(len=120) :: &
 'call name(z, k)', & 
 'summer = winter + 3600', & 
 'if (k <= len(z)) then', & 
@@ -6267,8 +6864,7 @@ module m_blob
 'end function number_in', & 
 'integer function clock_time(z, k) result(n)', & 
 'character(len=*), intent(in) :: z', & 
-'integer, intent(inout) :: k' ]  
-  character(len=120), parameter, private :: source_14(200) = [character(len=120) :: &
+'integer, intent(inout) :: k', & 
 'integer :: sign, unit', & 
 'sign = 1', & 
 'if (k <= len(z)) then', & 
@@ -6421,7 +7017,8 @@ module m_blob
 'end if', & 
 't = t - bias * 60000_8', & 
 'days = int(t / 86400000)', & 
-'m = int(mod(t, 86400000_8))', & 
+'m = int(mod(t, 86400000_8))' ]  
+  character(len=120), parameter, private :: source_17(200) = [character(len=120) :: &
 'v(5) = m / 3600000', & 
 'v(6) = mod(m / 60000, 60)', & 
 'v(7) = mod(m / 1000, 60)', & 
@@ -6468,8 +7065,7 @@ module m_blob
 'integer(8), intent(out) :: values(:)', & 
 'integer :: v(8)', & 
 'call date4(date, time, zone, v)', & 
-'values(1:8) = v' ]  
-  character(len=120), parameter, private :: source_15(200) = [character(len=120) :: &
+'values(1:8) = v', & 
 'end subroutine date8', & 
 'end module enfor_clock', & 
 '!@ random_number random_seed random_init', & 
@@ -6622,7 +7218,8 @@ module m_blob
 '$1 :: r(shape(1))', & 
 'integer($IX) :: i, k', & 
 'if (present(order)) then', & 
-'if (order(1) /= 1) error stop "Runtime error: wrong argument ''order'' of ''reshape''"', & 
+'if (order(1) /= 1) error stop "Runtime error: wrong argument ''order'' of ''reshape''"' ]  
+  character(len=120), parameter, private :: source_18(200) = [character(len=120) :: &
 'end if', & 
 'do i = 1, size(r, kind=$IX)', & 
 'if (i <= size(source, kind=$IX)) then', & 
@@ -6669,8 +7266,7 @@ module m_blob
 '$1 :: r(shape(1), shape(2))', & 
 '$1 :: t(shape(1), shape(2), 1)', & 
 'if (present(order)) then', & 
-'if (size(order, kind=$IX) /= 2) error stop "Runtime error: wrong argument ''order'' of ''reshape''"' ]  
-  character(len=120), parameter, private :: source_16(200) = [character(len=120) :: &
+'if (size(order, kind=$IX) /= 2) error stop "Runtime error: wrong argument ''order'' of ''reshape''"', & 
 't = reshape$2_3(source, [shape(1), shape(2), 1_$IX], pad, [order(1), order(2), 3])', & 
 'else', & 
 't = reshape$2_3(source, [shape(1), shape(2), 1_$IX], pad)', & 
@@ -6823,7 +7419,8 @@ module m_blob
 'else', & 
 'r = 1', & 
 'end if', & 
-'return', & 
+'return' ]  
+  character(len=120), parameter, private :: source_19(200) = [character(len=120) :: &
 'end if', & 
 'k = gpu_exponent(x)', & 
 'n = k', & 
@@ -6870,8 +7467,7 @@ module m_blob
 'if (n < 0) r = 1 / r', & 
 'end function gpu_rpow', & 
 'pure real function gpu_from_long(a) result(r)', & 
-'integer(8), intent(in) :: a' ]  
-  character(len=120), parameter, private :: source_17(200) = [character(len=120) :: &
+'integer(8), intent(in) :: a', & 
 'integer(8) :: m, lost', & 
 'integer :: s', & 
 'm = abs(a)', & 
@@ -7024,7 +7620,8 @@ module m_blob
 'if (x /= x) y = x', & 
 'end if', & 
 'end function gpu_tanh', & 
-'end module enfor_gpu_math', & 
+'end module enfor_gpu_math' ]  
+  character(len=120), parameter, private :: source_20(200) = [character(len=120) :: &
 '!@ run_on_gpu', & 
 'module enfor_gpu', & 
 'use c_kinds', & 
@@ -7071,8 +7668,7 @@ module m_blob
 'end type properties2_t', & 
 'type, bind(c) :: float_controls_t', & 
 'integer(c_int) :: stype = 1000197000', & 
-'type(c_ptr) :: next = c_null_ptr' ]  
-  character(len=120), parameter, private :: source_18(200) = [character(len=120) :: &
+'type(c_ptr) :: next = c_null_ptr', & 
 'integer(c_int) :: independent(2) = 0, preserve(3) = 0, others(12) = 0', & 
 'end type float_controls_t', & 
 'type, bind(c) :: memory_properties_t', & 
@@ -7225,7 +7821,8 @@ module m_blob
 'type(c_ptr), value :: info, allocator', & 
 'type(c_ptr), intent(out) :: instance', & 
 'integer(c_int) :: r', & 
-'end function instance_i', & 
+'end function instance_i' ]  
+  character(len=120), parameter, private :: source_21(200) = [character(len=120) :: &
 'function list_i(a, n, list) bind(c) result(r)', & 
 'import :: c_ptr, c_int', & 
 'type(c_ptr), value :: a', & 
@@ -7272,8 +7869,7 @@ module m_blob
 'end function map_i', & 
 'subroutine destroy_i(device, object, allocator) bind(c)', & 
 'import :: c_ptr, wp', & 
-'type(c_ptr), value :: device, allocator' ]  
-  character(len=120), parameter, private :: source_19(200) = [character(len=120) :: &
+'type(c_ptr), value :: device, allocator', & 
 'integer(wp), value :: object', & 
 'end subroutine destroy_i', & 
 'function pipelines_i(device, cache, n, info, allocator, pipeline) bind(c) result(r)', & 
@@ -7426,7 +8022,8 @@ module m_blob
 'procedure(extensions_i), pointer :: get_extensions => null()', & 
 'procedure(about_i), pointer :: get_properties => null(), get_memory => null(), &', & 
 'get_features => null(), get_properties2 => null()', & 
-'procedure(queue_i), pointer :: get_queue => null()', & 
+'procedure(queue_i), pointer :: get_queue => null()' ]  
+  character(len=120), parameter, private :: source_22(200) = [character(len=120) :: &
 'procedure(create_i), pointer :: create_buffer => null(), allocate_memory => null(), create_module => null(), &', & 
 'create_set_layout => null(), create_layout => null(), create_pool => null(), create_command_pool => null(), &', & 
 'create_fence => null()', & 
@@ -7473,8 +8070,7 @@ module m_blob
 'integer :: nblock = 0', & 
 'type(kernel_t) :: kernels(MAXKERNEL)', & 
 'integer :: nkernel = 0', & 
-'character(kind=c_char), target :: main_name(5) = [''m'', ''a'', ''i'', ''n'', c_null_char]' ]  
-  character(len=120), parameter, private :: source_20(200) = [character(len=120) :: &
+'character(kind=c_char), target :: main_name(5) = [''m'', ''a'', ''i'', ''n'', c_null_char]', & 
 'contains', & 
 'logical function run_on_gpu(desc, b) result(done)', & 
 'integer, intent(inout) :: desc(*)', & 
@@ -7627,7 +8223,8 @@ module m_blob
 'dinfo%queues = c_loc(qinfo)', & 
 'if (can_borrow) then', & 
 'dinfo%nextension = 1', & 
-'names(1) = c_loc(ext_name(1, 1))', & 
+'names(1) = c_loc(ext_name(1, 1))' ]  
+  character(len=120), parameter, private :: source_23(200) = [character(len=120) :: &
 'end if', & 
 'if (preserves) then', & 
 'dinfo%nextension = dinfo%nextension + 1', & 
@@ -7674,8 +8271,7 @@ module m_blob
 'end function can_preserve', & 
 'logical function real_gpu(physical)', & 
 'type(c_ptr), intent(in) :: physical', & 
-'type(properties_t), target :: p' ]  
-  character(len=120), parameter, private :: source_21(200) = [character(len=120) :: &
+'type(properties_t), target :: p', & 
 'call get_properties(physical, c_loc(p))', & 
 'real_gpu = p%kind == 1 .or. p%kind == 2', & 
 'end function real_gpu', & 
@@ -7828,7 +8424,8 @@ module m_blob
 'integer :: i, k, n', & 
 'k = nkernel + 1', & 
 'desc(1) = -1', & 
-'if (k > MAXKERNEL) return', & 
+'if (k > MAXKERNEL) return' ]  
+  character(len=120), parameter, private :: source_24(200) = [character(len=120) :: &
 'minfo%size = 4_wp * desc(2)', & 
 'minfo%code = c_loc(desc(desc(3)))', & 
 'if (.not. (preserves .and. nvidia)) then', & 
@@ -7875,8 +8472,7 @@ module m_blob
 'i = 6', & 
 'do while (i <= size(code))', & 
 'length = shiftr(code(i), 16)', & 
-'op = iand(code(i), 65535)' ]  
-  character(len=120), parameter, private :: source_22(200) = [character(len=120) :: &
+'op = iand(code(i), 65535)', & 
 'drop = .false.', & 
 'if (.not. preserves) then', & 
 'drop = op == 10', & 
@@ -8029,7 +8625,8 @@ module m_blob
 'end do', & 
 'bounds = bounds + desc(a + 2)', & 
 'if (v /= 0) from_zero = .false.', & 
-'if (.not. btest(desc(a + 3), 1)) cycle', & 
+'if (.not. btest(desc(a + 3), 1)) cycle' ]  
+  character(len=120), parameter, private :: source_25(200) = [character(len=120) :: &
 'if (any(iand(p(desc(a+1)+1:desc(a+1)+desc(a+2)+1), 3) /= 0)) grouped = .false.', & 
 'end do', & 
 'how = 1 + merge(1, 0, grouped) + merge(2, 0, close) + merge(4, 0, from_zero)', & 
@@ -8076,8 +8673,7 @@ module m_blob
 'type(kernel_t), intent(inout) :: k', & 
 'integer, intent(in) :: how_read, n, rank, care, red, how(2, red)', & 
 'type(piece_t), intent(inout), target :: piece(0:MAXARR+1)', & 
-'real(8), intent(in) :: work' ]  
-  character(len=120), parameter, private :: source_23(200) = [character(len=120) :: &
+'real(8), intent(in) :: work', & 
 'integer(wp), intent(inout) :: values(red)', & 
 'logical, intent(out) :: done', & 
 'type(write_t), target :: w(0:MAXARR + 1)', & 
@@ -8230,7 +8826,8 @@ module m_blob
 'slowest = min(slowest, r)', & 
 'end subroutine note_speed', & 
 'logical function enough_results(bytes) result(ok)', & 
-'integer(wp), intent(in) :: bytes', & 
+'integer(wp), intent(in) :: bytes' ]  
+  character(len=120), parameter, private :: source_26(200) = [character(len=120) :: &
 'ok = bytes <= results%size', & 
 'if (ok) return', & 
 'if (results%buffer /= 0) then', & 
@@ -8277,8 +8874,7 @@ module m_blob
 'values(k) = l', & 
 'cycle', & 
 'end if', & 
-'v = low_half(values(k))' ]  
-  character(len=120), parameter, private :: source_24(200) = [character(len=120) :: &
+'v = low_half(values(k))', & 
 'if (how(2, k) == 2) then', & 
 'x = transfer(v, 1.0)', & 
 'do i = 1, groups', & 
@@ -8431,7 +9027,8 @@ module m_blob
 'if (state == 1 .and. desc(1) > 0) call go(desc, b, work, merge(2, merge(1, 0, one > 200), vague), done)', & 
 'if (.not. done .and. desc(9) == 0) write (0, ''(a)'') ''note: the CPU executes a do concurrent construct''', & 
 'end function run_on_webgpu', & 
-'integer(wp) function number_of(p)', & 
+'integer(wp) function number_of(p)' ]  
+  character(len=120), parameter, private :: source_27(200) = [character(len=120) :: &
 'type(c_ptr), intent(in) :: p', & 
 'number_of = transfer(p, 0_wp)', & 
 'end function number_of', & 
@@ -8478,8 +9075,7 @@ module m_blob
 'hi(i) = hi(i) + desc(a + 4)', & 
 'end do', & 
 'total = 0', & 
-'group = 0' ]  
-  character(len=120), parameter, private :: source_25(200) = [character(len=120) :: &
+'group = 0', & 
 'm = 0', & 
 'do i = 1, n', & 
 'if (group(i) /= 0) cycle', & 
@@ -8632,7 +9228,8 @@ module m_blob
 'integer(wp) function os_address(s)', & 
 'import :: wp', & 
 'character(len=*), intent(in) :: s', & 
-'end function os_address', & 
+'end function os_address' ]  
+  character(len=120), parameter, private :: source_28(200) = [character(len=120) :: &
 'end interface', & 
 'abstract interface', & 
 'subroutine take_i(counter) bind(c)', & 
@@ -8679,8 +9276,7 @@ module m_blob
 'integer(wp), allocatable, target :: values(:, :)', & 
 'integer(wp) :: t0, t1', & 
 'integer(wp), pointer :: list(:, :)', & 
-'integer(wp) :: words, elements(8)' ]  
-  character(len=120), parameter, private :: source_26(200) = [character(len=120) :: &
+'integer(wp) :: words, elements(8)', & 
 'integer :: parts, helpers, i, k, narray', & 
 'integer(wp) :: most', & 
 'real(8) :: rest', & 
@@ -8737,7 +9333,10 @@ module m_blob
 'call execute(huge(1))', & 
 'else', & 
 'busy = .true.', & 
-'if (nthread == 0) call start_pool(code_at)', & 
+'if (nthread == 0) then', & 
+'if (index(compiler_options(), ''-fast'') > 0) pool(6) = 40896       ! subnormal numbers are 0, as in the first thread', & 
+'call start_pool(code_at)', & 
+'end if', & 
 'call os_clock(t0, frequency)', & 
 'call execute(1)', & 
 'call os_clock(t1, frequency)', & 
@@ -8830,7 +9429,8 @@ module m_blob
 'w => word_at(iand(int(number_of(c_loc(inside))), -ROOM_OF_APP) + 8)', & 
 'end function first_words', & 
 'subroutine ask(at, number, a, b, c, d)', & 
-'integer, intent(in) :: at, number', & 
+'integer, intent(in) :: at, number' ]  
+  character(len=120), parameter, private :: source_29(200) = [character(len=120) :: &
 'integer, intent(in), optional :: a, b, c, d', & 
 'integer(c_int), pointer :: w, interrupt', & 
 'w => word_at(at + 4)', & 
@@ -8880,8 +9480,7 @@ module m_blob
 'seen = 0', & 
 'do', & 
 'k = 0', & 
-'do while (now(news) == seen)' ]  
-  character(len=120), parameter, private :: source_27(200) = [character(len=120) :: &
+'do while (now(news) == seen)', & 
 'k = k + 1', & 
 'if (k < TURNS) cycle', & 
 'k = 0', & 
@@ -9031,7 +9630,8 @@ module m_blob
 'end select', & 
 'end do', & 
 'v(1) = transfer(s, 0)', & 
-'case (5)', & 
+'case (5)' ]  
+  character(len=120), parameter, private :: source_30(200) = [character(len=120) :: &
 'c = transfer(v(1), c)', & 
 'do i = 1, size(a, dim=2)', & 
 'if (op == 1) then', & 
@@ -9081,8 +9681,7 @@ module m_blob
 'end select', & 
 'end subroutine combine', & 
 'subroutine make_model(from, to, code, n)', & 
-'integer(wp), intent(in) :: from, to' ]  
-  character(len=120), parameter, private :: source_28(200) = [character(len=120) :: &
+'integer(wp), intent(in) :: from, to', & 
 'integer, intent(in) :: code', & 
 'integer(wp), intent(out) :: n', & 
 'integer(wp), pointer :: d(:), m(:)', & 
@@ -9232,7 +9831,8 @@ module m_blob
 'do r = 1, rank', & 
 'index(r) = index(r) + 1', & 
 'place = place + d(3*r+2)', & 
-'if (index(r) < d(3*r+1)) exit', & 
+'if (index(r) < d(3*r+1)) exit' ]  
+  character(len=120), parameter, private :: source_31(200) = [character(len=120) :: &
 'place = place - index(r) * d(3*r+2)', & 
 'index(r) = 0', & 
 'end do', & 
@@ -9282,8 +9882,7 @@ module m_blob
 'case (1)', & 
 'do e = 1, m', & 
 's(e) = s(e) + t(e)', & 
-'end do' ]  
-  character(len=120), parameter, private :: source_29(100) = [character(len=120) :: &
+'end do', & 
 'case (2)', & 
 'do e = 1, m', & 
 's(e) = s(e) * t(e)', & 
@@ -9383,12 +9982,843 @@ module m_blob
 'p = transfer([a], p)', & 
 'code_of = p(1)', & 
 'end function code_of', & 
-'end module enfor_parallel' ]  
-  character(len=120), parameter :: source_text(5700) = [source_1, source_2, source_3, source_4, source_5, source_6, &
+'end module enfor_parallel', & 
+'!@ run_on_metal', & 
+'module enfor_metal', & 
+'use iso_c_binding, only: c_ptr, c_funptr, c_f_pointer, c_f_procpointer, c_loc, c_int64_t, c_int, c_char, &', & 
+'c_null_char, c_associated', & 
+'implicit none', & 
+'private', & 
+'public :: run_on_metal, gpu_big_alloc, gpu_big_free, gpu_finish', & 
+'integer, parameter :: wp = c_int64_t, MAXARR = 15, MAXPAR = 400, MAXKERNEL = 500, WIDE = 100000, MAXBLOCK = 2000', & 
+'integer(wp), parameter :: PAGE = 65536', & 
+'real(8), parameter :: FIRST_WORK = 1.5d8', & 
+'real(8), parameter :: ONE_CORE = 15d-12', & 
+'abstract interface', & 
+'function msg0_i(o, s) bind(c) result(r)', & 
+'import :: wp', & 
+'integer(wp), value :: o, s', & 
+'integer(wp) :: r', & 
+'end function msg0_i', & 
+'function msg1_i(o, s, a) bind(c) result(r)', & 
+'import :: wp', & 
+'integer(wp), value :: o, s, a', & 
+'integer(wp) :: r', & 
+'end function msg1_i', & 
+'function msg2_i(o, s, a, b) bind(c) result(r)', & 
+'import :: wp', & 
+'integer(wp), value :: o, s, a, b', & 
+'integer(wp) :: r', & 
+'end function msg2_i', & 
+'function msg3_i(o, s, a, b, c) bind(c) result(r)', & 
+'import :: wp', & 
+'integer(wp), value :: o, s, a, b, c', & 
+'integer(wp) :: r', & 
+'end function msg3_i', & 
+'function msg4_i(o, s, a, b, c, d) bind(c) result(r)', & 
+'import :: wp', & 
+'integer(wp), value :: o, s, a, b, c, d', & 
+'integer(wp) :: r', & 
+'end function msg4_i', & 
+'function none_i() bind(c) result(r)', & 
+'import :: wp', & 
+'integer(wp) :: r', & 
+'end function none_i', & 
+'subroutine one_i(a) bind(c)', & 
+'import :: wp', & 
+'integer(wp), value :: a', & 
+'end subroutine one_i', & 
+'function named_i(name) bind(c) result(r)', & 
+'import :: c_char, wp', & 
+'character(kind=c_char), intent(in) :: name(*)', & 
+'integer(wp) :: r', & 
+'end function named_i' ]  
+  character(len=120), parameter, private :: source_32(200) = [character(len=120) :: &
+'end interface', & 
+'interface', & 
+'function dlopen(name, mode) bind(c, name=''dlopen'') result(handle)', & 
+'import :: c_char, c_int, c_ptr', & 
+'character(kind=c_char), intent(in) :: name(*)', & 
+'integer(c_int), value :: mode', & 
+'type(c_ptr) :: handle', & 
+'end function dlopen', & 
+'function dlsym(handle, name) bind(c, name=''dlsym'') result(address)', & 
+'import :: c_char, c_ptr, c_funptr', & 
+'type(c_ptr), value :: handle', & 
+'character(kind=c_char), intent(in) :: name(*)', & 
+'type(c_funptr) :: address', & 
+'end function dlsym', & 
+'function getenv(name) bind(c, name=''getenv'') result(r)', & 
+'import :: c_char, wp', & 
+'character(kind=c_char), intent(in) :: name(*)', & 
+'integer(wp) :: r', & 
+'end function getenv', & 
+'function strlen(s) bind(c, name=''strlen'') result(r)', & 
+'import :: wp', & 
+'integer(wp), value :: s', & 
+'integer(wp) :: r', & 
+'end function strlen', & 
+'function mmap(address, n, protection, flags, file, offset) bind(c, name=''mmap'') result(r)', & 
+'import :: wp, c_int', & 
+'integer(wp), value :: address, n, offset', & 
+'integer(c_int), value :: protection, flags, file', & 
+'integer(wp) :: r', & 
+'end function mmap', & 
+'function munmap(address, n) bind(c, name=''munmap'') result(r)', & 
+'import :: wp, c_int', & 
+'integer(wp), value :: address, n', & 
+'integer(c_int) :: r', & 
+'end function munmap', & 
+'function memcpy(to, from, n) bind(c, name=''memcpy'') result(r)', & 
+'import :: wp', & 
+'integer(wp), value :: to, from, n', & 
+'integer(wp) :: r', & 
+'end function memcpy', & 
+'subroutine os_clock(count, rate)', & 
+'import :: wp', & 
+'integer(wp), intent(out) :: count, rate', & 
+'end subroutine os_clock', & 
+'end interface', & 
+'procedure(msg0_i), pointer :: msg0 => null()', & 
+'procedure(msg1_i), pointer :: msg1 => null()', & 
+'procedure(msg2_i), pointer :: msg2 => null()', & 
+'procedure(msg3_i), pointer :: msg3 => null()', & 
+'procedure(msg4_i), pointer :: msg4 => null()', & 
+'procedure(none_i), pointer :: pool_push => null(), default_device => null(), all_devices => null()', & 
+'procedure(one_i), pointer :: pool_pop => null()', & 
+'procedure(named_i), pointer :: selector => null(), class => null()', & 
+'type :: kernel_t', & 
+'integer(wp) :: pipeline(2) = 0', & 
+'logical :: failed(2) = .false.', & 
+'real(8) :: rate = 0', & 
+'real(8) :: waited = 0', & 
+'integer :: runs = 0, rest = 0, pause = 8', & 
+'end type kernel_t', & 
+'type(kernel_t) :: kernels(MAXKERNEL)', & 
+'integer :: nkernel = 0', & 
+'integer :: state = 0', & 
+'logical :: report = .false.', & 
+'real(8) :: expected = 0.05d0, translating = 0', & 
+'integer(wp) :: device = 0, queue = 0, most = 0, frequency = 1', & 
+'integer(wp) :: par_buffer = 0, mem_buffer = 0, mem_size = 0, res_buffer = 0, res_size = 0', & 
+'type :: block_t', & 
+'integer(wp) :: address = 0, size = 0', & 
+'integer(wp) :: buffer = 0', & 
+'end type block_t', & 
+'type(block_t) :: blocks(MAXBLOCK)', & 
+'integer :: nblock = 0', & 
+'character(kind=c_char), target :: main_name(10) = [''e'', ''n'', ''f'', ''o'', ''r'', ''_'', ''m'', ''a'', ''i'', ''n'']', & 
+'contains', & 
+'logical function run_on_metal(desc, b) result(done)', & 
+'integer, intent(inout), target :: desc(*)', & 
+'integer(wp), intent(inout) :: b(*)', & 
+'real(8) :: work, one, w(100)', & 
+'integer :: i, k, n, base', & 
+'integer(wp) :: pool, t0, t1', & 
+'logical :: vague', & 
+'done = .false.', & 
+'vague = .false.', & 
+'one = 0', & 
+'w = 1', & 
+'do i = 1, desc(5)', & 
+'base = 10 + 3 * (i - 1)', & 
+'n = int(min(max(b(3 + i), -1_wp), 2000000000_wp))', & 
+'if (n < 0) then', & 
+'n = desc(base + 3)', & 
+'if (n > 1) vague = .true.', & 
+'end if', & 
+'w(i) = n', & 
+'k = desc(base + 1)', & 
+'if (k > 0) w(i) = w(i) * w(k)', & 
+'one = one + w(i) * desc(base + 2)', & 
+'end do', & 
+'work = one', & 
+'do i = 1, desc(4)', & 
+'if (b(i) <= 0 .or. b(i) > 2147000000_wp) return', & 
+'work = work * b(i)', & 
+'end do', & 
+'if (work < 1000.0d0 * desc(9) .or. state == 2) return', & 
+'if (desc(1) == 0) then', & 
+'if (nkernel < MAXKERNEL) then', & 
+'nkernel = nkernel + 1', & 
+'desc(1) = nkernel', & 
+'else', & 
+'desc(1) = -1', & 
+'end if', & 
+'end if', & 
+'if (desc(1) > 0) then', & 
+'k = desc(1)', & 
+'if (state == 0) report = getenv(''ENFOR_GPU_REPORT'' // c_null_char) /= 0', & 
+'if (desc(9) > 0) then', & 
+'if (.not. worth(kernels(k), k, work)) return', & 
+'end if', & 
+'if (state == 0) call start()', & 
+'if (state == 1) then', & 
+'translating = 0', & 
+'call os_clock(t0, frequency)', & 
+'pool = pool_push()', & 
+'call go(desc, b, work, merge(2, merge(1, 0, one > 200), vague), done)', & 
+'call pool_pop(pool)', & 
+'call os_clock(t1, frequency)', & 
+'if (done .and. desc(9) > 0) call judge(kernels(k), k, work, real(t1 - t0, kind=8) / frequency - translating)', & 
+'end if', & 
+'end if', & 
+'if (.not. done .and. desc(9) == 0) write (0, ''(a)'') ''note: the CPU executes a do concurrent construct''', & 
+'end function run_on_metal', & 
+'logical function worth(kernel, k, work) result(yes)', & 
+'type(kernel_t), intent(inout) :: kernel', & 
+'integer, intent(in) :: k', & 
+'real(8), intent(in) :: work', & 
+'yes = .false.', & 
+'if (all(kernel%pipeline == 0) .and. .not. all(kernel%failed)) then', & 
+'if (kernel%waited < expected) then', & 
+'kernel%waited = kernel%waited + work * ONE_CORE', & 
+'if (kernel%waited < expected) return', & 
+'end if', & 
+'end if', & 
+'if (kernel%rest > 0) then', & 
+'kernel%rest = kernel%rest - 1', & 
+'return', & 
+'end if', & 
+'yes = .true.', & 
+'if (report .and. kernel%runs == 0) write(0, ''(a,i0,a,f8.4,a)'') ''metal: program '', k, &', & 
+''' to the GPU; one core of the CPU would need about '', work * ONE_CORE, '' s''', & 
+'end function worth', & 
+'subroutine judge(kernel, k, work, spent)', & 
+'type(kernel_t), intent(inout) :: kernel', & 
+'integer, intent(in) :: k', & 
+'real(8), intent(in) :: work, spent', & 
+'kernel%runs = kernel%runs + 1', & 
+'if (kernel%runs == 1) return', & 
+'if (spent <= work * ONE_CORE) then', & 
+'kernel%pause = 8', & 
+'return', & 
+'end if', & 
+'kernel%rest = kernel%pause', & 
+'if (report) write(0, ''(a,i0,a,f8.4,a,f8.4,a,i0,a)'') ''metal: program '', k, '' took '', spent, &', & 
+''' s on the GPU, one core of the CPU about '', work * ONE_CORE, '' s; the next '', kernel%rest, '' times on the CPU''', & 
+'kernel%pause = min(2 * kernel%pause, 1024)', & 
+'end subroutine judge', & 
+'integer function low_half(v)', & 
+'integer(wp), intent(in) :: v', & 
+'integer(wp) :: x', & 
+'x = iand(v, 4294967295_wp)', & 
+'if (x > 2147483647_wp) x = x - 4294967296_wp', & 
+'low_half = int(x)', & 
+'end function low_half', & 
+'integer(wp) function number_of(p)', & 
+'type(c_ptr), intent(in) :: p', & 
+'number_of = transfer(p, 0_wp)', & 
+'end function number_of', & 
+'type(c_ptr) function pointer_of(a)', & 
+'integer(wp), intent(in) :: a', & 
+'type(c_ptr) :: p(1)', & 
+'p = transfer([a], p)', & 
+'pointer_of = p(1)', & 
+'end function pointer_of', & 
+'integer(wp) function sel(name)', & 
+'character(len=*), intent(in) :: name', & 
+'sel = selector(name // c_null_char)', & 
+'end function sel', & 
+'integer(wp) function send0(o, name)', & 
+'integer(wp), intent(in) :: o', & 
+'character(len=*), intent(in) :: name', & 
+'send0 = msg0(o, sel(name))', & 
+'end function send0', & 
+'integer(wp) function send1(o, name, a)', & 
+'integer(wp), intent(in) :: o, a', & 
+'character(len=*), intent(in) :: name', & 
+'send1 = msg1(o, sel(name), a)', & 
+'end function send1', & 
+'integer(wp) function send2(o, name, a, b)', & 
+'integer(wp), intent(in) :: o, a, b', & 
+'character(len=*), intent(in) :: name', & 
+'send2 = msg2(o, sel(name), a, b)' ]  
+  character(len=120), parameter, private :: source_33(200) = [character(len=120) :: &
+'end function send2', & 
+'integer(wp) function send4(o, name, a, b, c, d)', & 
+'integer(wp), intent(in) :: o, a, b, c, d', & 
+'character(len=*), intent(in) :: name', & 
+'send4 = msg4(o, sel(name), a, b, c, d)', & 
+'end function send4', & 
+'integer(wp) function send3(o, name, a, b, c)', & 
+'integer(wp), intent(in) :: o, a, b, c', & 
+'character(len=*), intent(in) :: name', & 
+'send3 = msg3(o, sel(name), a, b, c)', & 
+'end function send3', & 
+'subroutine release(o)', & 
+'integer(wp), intent(inout) :: o', & 
+'integer(wp) :: r', & 
+'if (o /= 0) r = send0(o, ''release'')', & 
+'o = 0', & 
+'end subroutine release', & 
+'logical function responds(o, name)', & 
+'integer(wp), intent(in) :: o', & 
+'character(len=*), intent(in) :: name', & 
+'responds = iand(send1(o, ''respondsToSelector:'', sel(name)), 255_wp) /= 0', & 
+'end function responds', & 
+'integer(wp) function string(at, n)', & 
+'integer(wp), intent(in) :: at, n', & 
+'string = send3(send0(class(''NSString'' // c_null_char), ''alloc''), ''initWithBytes:length:encoding:'', at, n, 4_wp)', & 
+'end function string', & 
+'subroutine say_c(what, s, length)', & 
+'character(len=*), intent(in) :: what', & 
+'integer(wp), intent(in) :: s', & 
+'integer(wp), intent(in), optional :: length', & 
+'integer, target :: words(1000)', & 
+'character(len=4000) :: text', & 
+'integer(wp) :: n, done, k, r', & 
+'integer :: i', & 
+'if (s == 0) then', & 
+'write(0, ''(2a)'') what, ''(nothing)''', & 
+'return', & 
+'end if', & 
+'if (present(length)) then', & 
+'n = length', & 
+'else', & 
+'n = strlen(s)', & 
+'end if', & 
+'done = 0', & 
+'do', & 
+'k = min(n - done, 4000_wp)', & 
+'r = memcpy(number_of(c_loc(words)), s + done, k)', & 
+'do i = 1, int(k)', & 
+'text(i:i) = achar(iand(ishft(words((i + 3) / 4), -8 * mod(i - 1, 4)), 255))', & 
+'end do', & 
+'if (done == 0) write(0, ''(2a)'') what, text(1:k)', & 
+'if (done > 0) write(0, ''(a)'') text(1:k)', & 
+'done = done + k', & 
+'if (done >= n) exit', & 
+'end do', & 
+'end subroutine say_c', & 
+'subroutine say_error(what, error)', & 
+'character(len=*), intent(in) :: what', & 
+'integer(wp), intent(in) :: error', & 
+'if (.not. report) return', & 
+'if (error == 0) then', & 
+'write(0, ''(2a)'') what, '' (without a message)''', & 
+'else', & 
+'call say_c(what // '': '', send0(send0(error, ''localizedDescription''), ''UTF8String''))', & 
+'end if', & 
+'end subroutine say_error', & 
+'subroutine start()', & 
+'type(c_ptr) :: metal, objc, other', & 
+'type(c_funptr) :: f', & 
+'integer(wp) :: pool, list, count', & 
+'state = 2', & 
+'call os_clock(count, frequency)', & 
+'report = getenv(''ENFOR_GPU_REPORT'' // c_null_char) /= 0', & 
+'other = dlopen(''/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics'' // c_null_char, 1)', & 
+'other = dlopen(''/System/Library/Frameworks/Foundation.framework/Foundation'' // c_null_char, 1)', & 
+'metal = dlopen(''/System/Library/Frameworks/Metal.framework/Metal'' // c_null_char, 1)', & 
+'objc = dlopen(''/usr/lib/libobjc.A.dylib'' // c_null_char, 1)', & 
+'if (.not. (c_associated(metal) .and. c_associated(objc))) then', & 
+'if (report) write(0, ''(a)'') ''metal: there is no Metal''', & 
+'return', & 
+'end if', & 
+'f = dlsym(objc, ''objc_msgSend'' // c_null_char)', & 
+'if (.not. c_associated(f)) return', & 
+'call c_f_procpointer(f, msg0)', & 
+'call c_f_procpointer(f, msg1)', & 
+'call c_f_procpointer(f, msg2)', & 
+'call c_f_procpointer(f, msg3)', & 
+'call c_f_procpointer(f, msg4)', & 
+'call c_f_procpointer(dlsym(objc, ''sel_registerName'' // c_null_char), selector)', & 
+'call c_f_procpointer(dlsym(objc, ''objc_getClass'' // c_null_char), class)', & 
+'call c_f_procpointer(dlsym(objc, ''objc_autoreleasePoolPush'' // c_null_char), pool_push)', & 
+'call c_f_procpointer(dlsym(objc, ''objc_autoreleasePoolPop'' // c_null_char), pool_pop)', & 
+'call c_f_procpointer(dlsym(metal, ''MTLCreateSystemDefaultDevice'' // c_null_char), default_device)', & 
+'call c_f_procpointer(dlsym(metal, ''MTLCopyAllDevices'' // c_null_char), all_devices)', & 
+'if (.not. (associated(selector) .and. associated(class) .and. associated(pool_push) .and. associated(pool_pop) &', & 
+'.and. associated(default_device))) then', & 
+'if (report) write(0, ''(a)'') ''metal: functions of Metal or Objective-C are missing''', & 
+'return', & 
+'end if', & 
+'pool = pool_push()', & 
+'device = default_device()', & 
+'if (device == 0 .and. associated(all_devices)) then', & 
+'list = all_devices()', & 
+'if (list /= 0) then', & 
+'if (send0(list, ''count'') > 0) device = send0(send1(list, ''objectAtIndex:'', 0_wp), ''retain'')', & 
+'call release(list)', & 
+'end if', & 
+'end if', & 
+'if (device /= 0) then', & 
+'queue = send0(device, ''newCommandQueue'')', & 
+'most = send0(device, ''maxBufferLength'')', & 
+'par_buffer = send2(device, ''newBufferWithLength:options:'', 4_wp * MAXPAR, 0_wp)        ! shared memory', & 
+'if (report) call say_c(''metal: device '', send0(send0(device, ''name''), ''UTF8String''))', & 
+'if (queue /= 0 .and. par_buffer /= 0 .and. most > 0) state = 1', & 
+'else if (report) then', & 
+'write(0, ''(a)'') ''metal: there is no device''', & 
+'end if', & 
+'call pool_pop(pool)', & 
+'end subroutine start', & 
+'subroutine translate(desc, k, c)', & 
+'integer, intent(inout), target :: desc(*)', & 
+'integer, intent(in) :: k, c', & 
+'integer(wp), target :: error', & 
+'integer(wp) :: text, options, library, fname, f, pipeline, r, t0, t1', & 
+'kernels(k)%failed(c) = .true.', & 
+'call os_clock(t0, frequency)', & 
+'desc(desc(3) + 4) = iachar(merge(''1'', ''0'', c == 2)) + 32 * 256 + 32 * 65536 + 32 * 16777216      ! #define E_CLOSE 1', & 
+'text = string(number_of(c_loc(desc(desc(3)))), 4_wp * desc(2))', & 
+'options = send0(send0(class(''MTLCompileOptions'' // c_null_char), ''alloc''), ''init'')', & 
+'if (text == 0 .or. options == 0) then', & 
+'call release(text)', & 
+'call release(options)', & 
+'return', & 
+'end if', & 
+'if (responds(options, ''setMathMode:'')) then           ! macOS 15: MTLMathModeSafe', & 
+'r = send1(options, ''setMathMode:'', 0_wp)', & 
+'else', & 
+'r = send1(options, ''setFastMathEnabled:'', 0_wp)', & 
+'end if', & 
+'if (responds(options, ''setMathFloatingPointFunctions:'')) r = send1(options, ''setMathFloatingPointFunctions:'', 1_wp)', & 
+'error = 0', & 
+'library = send3(device, ''newLibraryWithSource:options:error:'', text, options, number_of(c_loc(error)))', & 
+'call release(text)', & 
+'call release(options)', & 
+'if (library == 0) then', & 
+'call say_error(''metal: the MSL text cannot be translated'', error)', & 
+'if (report) call say_c(''metal: the text was'' // achar(10), number_of(c_loc(desc(desc(3)))), 4_wp * desc(2))', & 
+'return', & 
+'end if', & 
+'fname = string(number_of(c_loc(main_name)), 10_wp)', & 
+'f = send1(library, ''newFunctionWithName:'', fname)', & 
+'call release(fname)', & 
+'call release(library)', & 
+'if (f == 0) then', & 
+'if (report) write(0, ''(a)'') ''metal: the function enfor_main is missing''', & 
+'return', & 
+'end if', & 
+'error = 0', & 
+'pipeline = send2(device, ''newComputePipelineStateWithFunction:error:'', f, number_of(c_loc(error)))', & 
+'call release(f)', & 
+'if (pipeline == 0) then', & 
+'call say_error(''metal: no pipeline'', error)', & 
+'return', & 
+'end if', & 
+'if (send0(pipeline, ''maxTotalThreadsPerThreadgroup'') < 64) then', & 
+'if (report) write(0, ''(a)'') ''metal: the GPU cannot calculate 64 iterations together''', & 
+'call release(pipeline)', & 
+'return', & 
+'end if', & 
+'kernels(k)%pipeline(c) = pipeline', & 
+'kernels(k)%failed(c) = .false.', & 
+'call os_clock(t1, frequency)', & 
+'expected = real(t1 - t0, kind=8) / real(frequency, kind=8)', & 
+'translating = translating + expected', & 
+'if (report) write(0, ''(a,i0,3a,f8.4,a)'') ''metal: program '', k, '' ('', trim(merge(''arrays side by side    '', &', & 
+'''arrays not side by side'', c == 2)), '') translated in '', real(t1 - t0, kind=8) / real(frequency, kind=8), '' s''', & 
+'end subroutine translate', & 
+'subroutine buffer(b, size, n, ok)', & 
+'integer(wp), intent(inout) :: b, size', & 
+'integer(wp), intent(in) :: n', & 
+'logical, intent(out) :: ok', & 
+'integer(wp) :: m', & 
+'m = max(65536_wp, n)', & 
+'ok = .true.', & 
+'if (b /= 0 .and. size >= m) return', & 
+'call release(b)', & 
+'size = min(most, (int(m * 1.25d0, kind=wp) + 255) / 256 * 256)', & 
+'b = send2(device, ''newBufferWithLength:options:'', size, 0_wp)', & 
+'ok = b /= 0 .and. size >= n', & 
+'if (.not. ok) size = 0', & 
+'end subroutine buffer', & 
+'integer(wp) function gpu_big_alloc(bytes) result(a)', & 
+'integer(wp), intent(in) :: bytes', & 
+'integer(wp) :: size, raw, extra', & 
+'integer :: k, r', & 
+'a = 0', & 
+'do k = 1, nblock', & 
+'if (blocks(k)%address == 0) exit', & 
+'end do', & 
+'if (k > MAXBLOCK) return' ]  
+  character(len=120), parameter, private :: source_34(200) = [character(len=120) :: &
+'size = (bytes + PAGE - 1) / PAGE * PAGE', & 
+'raw = mmap(0_wp, size + PAGE, 3, 4098, -1, 0_wp)', & 
+'if (raw == -1 .or. raw == 0) return', & 
+'a = (raw + PAGE - 1) / PAGE * PAGE', & 
+'extra = a - raw', & 
+'if (extra > 0) r = munmap(raw, extra)', & 
+'r = munmap(a + size, PAGE - extra)', & 
+'nblock = max(nblock, k)', & 
+'blocks(k) = block_t(a, size, 0_wp)', & 
+'end function gpu_big_alloc', & 
+'integer(wp) function gpu_big_free(a) result(done)', & 
+'integer(wp), intent(in) :: a', & 
+'integer :: k, r', & 
+'done = 0', & 
+'do k = 1, nblock', & 
+'if (blocks(k)%address == a) exit', & 
+'end do', & 
+'if (k > nblock) return', & 
+'if (blocks(k)%buffer > 0) call release(blocks(k)%buffer)', & 
+'r = munmap(a, blocks(k)%size)', & 
+'blocks(k) = block_t()', & 
+'done = 1', & 
+'end function gpu_big_free', & 
+'subroutine gpu_finish()', & 
+'end subroutine gpu_finish', & 
+'integer function block_of(first, last)', & 
+'integer(wp), intent(in) :: first, last', & 
+'integer :: k', & 
+'block_of = 0', & 
+'do k = 1, nblock', & 
+'if (blocks(k)%address == 0 .or. blocks(k)%buffer < 0) cycle', & 
+'if (first >= blocks(k)%address .and. last <= blocks(k)%address + blocks(k)%size) then', & 
+'block_of = k', & 
+'return', & 
+'end if', & 
+'end do', & 
+'end function block_of', & 
+'logical function lent(k)', & 
+'integer, intent(in) :: k', & 
+'if (blocks(k)%buffer == 0) then', & 
+'blocks(k)%buffer = send4(device, ''newBufferWithBytesNoCopy:length:options:deallocator:'', blocks(k)%address, &', & 
+'blocks(k)%size, 0_wp, 0_wp)', & 
+'if (blocks(k)%buffer == 0) blocks(k)%buffer = -1', & 
+'if (blocks(k)%buffer < 0 .and. report) write(0, ''(a)'') ''metal: a block cannot be lent to the GPU''', & 
+'end if', & 
+'lent = blocks(k)%buffer > 0', & 
+'end function lent', & 
+'subroutine go(desc, b, work, care, done)', & 
+'integer, intent(inout), target :: desc(*)', & 
+'integer(wp), intent(inout) :: b(*)', & 
+'real(8), intent(in) :: work', & 
+'integer, intent(in) :: care', & 
+'logical, intent(out) :: done', & 
+'integer(wp) :: lo(MAXARR), hi(MAXARR), at(MAXARR), origin(MAXARR), base(MAXARR), first, last, total, v', & 
+'integer(wp) :: buffers(MAXARR + 1), offsets(MAXARR + 1), copied', & 
+'integer(wp), pointer :: d(:)', & 
+'integer, target :: p(MAXPAR), how(2, 50)', & 
+'integer(wp), target :: values(50)', & 
+'integer :: group(MAXARR), blk(MAXARR), n, i, k, j, a, rank, scalars, arrays, red, c', & 
+'logical :: changed(MAXARR), again, close, ok', & 
+'done = .false.', & 
+'n = desc(7)', & 
+'scalars = 10 + 3 * desc(5)', & 
+'arrays = scalars + desc(6)', & 
+'red = desc(10)', & 
+'p = 0', & 
+'do i = 1, n', & 
+'a = arrays + 4 * (i - 1)', & 
+'rank = desc(a + 2)', & 
+'changed(i) = btest(desc(a + 3), 0)', & 
+'call c_f_pointer(pointer_of(b(3 + desc(5) + desc(6) + i)), d, [2 + 3 * rank])', & 
+'if (d(1) == 0 .or. iand(d(1), 3_wp) /= 0) return', & 
+'lo(i) = d(1)', & 
+'hi(i) = d(1)', & 
+'origin(i) = d(2)', & 
+'do k = 1, rank', & 
+'if (d(3 * k + 1) <= 0 .or. iand(d(3 * k + 2), 3_wp) /= 0) return', & 
+'v = (d(3 * k + 1) - 1) * d(3 * k + 2)', & 
+'lo(i) = lo(i) + min(v, 0_wp)', & 
+'hi(i) = hi(i) + max(v, 0_wp)', & 
+'p(desc(a + 1) + k + 1) = int(d(3 * k + 2) / 4)', & 
+'end do', & 
+'hi(i) = hi(i) + desc(a + 4)', & 
+'blk(i) = block_of(lo(i), hi(i))', & 
+'end do', & 
+'do i = 1, n', & 
+'if (blk(i) /= 0) cycle', & 
+'do k = 1, nblock', & 
+'if (blocks(k)%address == 0) cycle', & 
+'if (lo(i) >= blocks(k)%address + blocks(k)%size .or. hi(i) <= blocks(k)%address) cycle', & 
+'do j = 1, n', & 
+'if (blk(j) == k) blk(j) = 0', & 
+'end do', & 
+'end do', & 
+'end do', & 
+'do i = 1, n', & 
+'if (blk(i) /= 0) then', & 
+'if (.not. lent(blk(i))) blk(i) = 0', & 
+'end if', & 
+'end do', & 
+'total = 0', & 
+'group = 0', & 
+'do i = 1, n', & 
+'if (group(i) /= 0 .or. blk(i) /= 0) cycle', & 
+'group(i) = i', & 
+'first = lo(i)', & 
+'last = hi(i)', & 
+'again = .true.', & 
+'do while (again)', & 
+'again = .false.', & 
+'do j = i + 1, n', & 
+'if (group(j) /= 0 .or. blk(j) /= 0 .or. lo(j) >= last .or. hi(j) <= first) cycle', & 
+'group(j) = i', & 
+'first = min(first, lo(j))', & 
+'last = max(last, hi(j))', & 
+'changed(i) = changed(i) .or. changed(j)', & 
+'again = .true.', & 
+'end do', & 
+'end do', & 
+'lo(i) = first', & 
+'hi(i) = last', & 
+'at(i) = total', & 
+'total = total + (last - first + 255) / 256 * 256', & 
+'end do', & 
+'if (total > 2147483000_wp .or. total > most) return', & 
+'close = .true.', & 
+'do i = 1, 3', & 
+'p(i) = 1', & 
+'if (i <= desc(4)) p(i) = int(b(i))', & 
+'end do', & 
+'do i = 1, desc(6)', & 
+'k = mod(desc(scalars + i), WIDE) + 1', & 
+'p(k) = low_half(b(3 + desc(5) + i))', & 
+'if (desc(scalars + i) >= WIDE) p(k + 1) = low_half(shifta(b(3 + desc(5) + i), 32))', & 
+'end do', & 
+'do i = 1, n', & 
+'if (blk(i) /= 0) then', & 
+'base(i) = blocks(blk(i))%address', & 
+'else', & 
+'base(i) = lo(group(i))', & 
+'end if', & 
+'v = (origin(i) - base(i)) / 4', & 
+'if (abs(v) > 2147483000_wp) return', & 
+'a = arrays + 4 * (i - 1)', & 
+'p(desc(a + 1) + 1) = int(v)', & 
+'if (p(desc(a + 1) + 2) /= desc(a + 4) / 4) close = .false.', & 
+'end do', & 
+'a = 3 + desc(5) + desc(6) + n', & 
+'do i = 1, red', & 
+'how(:, i) = desc(arrays+4*n+2*i-1:arrays+4*n+2*i)', & 
+'values(i) = b(a + i)', & 
+'end do', & 
+'k = desc(1)', & 
+'c = merge(2, 1, close)', & 
+'if (kernels(k)%pipeline(c) == 0 .and. .not. kernels(k)%failed(c)) call translate(desc, k, c)', & 
+'if (kernels(k)%failed(c)) return', & 
+'if (total > 0) then', & 
+'call buffer(mem_buffer, mem_size, total, ok)', & 
+'if (.not. ok) return', & 
+'end if', & 
+'copied = 0', & 
+'do i = 1, n', & 
+'if (blk(i) /= 0) then', & 
+'buffers(i) = blocks(blk(i))%buffer', & 
+'offsets(i) = 0', & 
+'else', & 
+'buffers(i) = mem_buffer', & 
+'offsets(i) = at(group(i))', & 
+'if (group(i) == i) then', & 
+'v = memcpy(send0(mem_buffer, ''contents'') + at(i), lo(i), hi(i) - lo(i))', & 
+'copied = copied + hi(i) - lo(i)', & 
+'end if', & 
+'end if', & 
+'end do', & 
+'call run(kernels(k), kernels(k)%pipeline(c), int(desc(4)), n, buffers, offsets, red, p, how, values, work, care, ok)', & 
+'if (.not. ok) then', & 
+'kernels(k)%failed = .true.', & 
+'return', & 
+'end if', & 
+'do i = 1, n', & 
+'if (blk(i) /= 0 .or. group(i) /= i .or. .not. changed(i)) cycle', & 
+'v = memcpy(lo(i), send0(mem_buffer, ''contents'') + at(i), hi(i) - lo(i))', & 
+'copied = copied + hi(i) - lo(i)', & 
+'end do', & 
+'if (report) write(0, ''(a,i0,a,i0,a)'') ''metal: '', count(blk(1:n) /= 0), '' arrays borrowed, '', copied, '' bytes copied''', & 
+'do i = 1, red', & 
+'b(a + i) = values(i)', & 
+'end do', & 
+'done = .true.', & 
+'end subroutine go', & 
+'subroutine run(kernel, pipeline, rank, narr, buffers, offsets, red, p, how, values, work, care, ok)', & 
+'type(kernel_t), intent(inout) :: kernel', & 
+'integer(wp), intent(in) :: pipeline, buffers(MAXARR + 1), offsets(MAXARR + 1)', & 
+'integer, intent(in) :: rank, narr, red, how(2, 50), care', & 
+'integer, intent(inout), target :: p(MAXPAR)', & 
+'integer(wp), intent(inout) :: values(50)', & 
+'real(8), intent(in) :: work', & 
+'logical, intent(out) :: ok', & 
+'integer(wp), target :: u(2), grid(3), threads(3)', & 
+'integer(wp) :: extent, group, wide, last, across, limit, all, shift, n, commands, encoder, pool, r, t0, t1, begin' ]  
+  character(len=120), parameter, private :: source_35(176) = [character(len=120) :: &
+'integer(wp) :: status', & 
+'real(8) :: per, allowed, ms, x(50), longest', & 
+'integer(wp) :: l(50), words', & 
+'integer :: i, parts', & 
+'ok = .false.', & 
+'extent = p(rank)', & 
+'group = 64', & 
+'if (rank == 2) group = 8', & 
+'if (rank == 3) group = 4', & 
+'if ((rank >= 2 .and. p(1) > 65535 * group) .or. (rank == 3 .and. p(2) > 65535 * group)) return', & 
+'wide = group', & 
+'last = group', & 
+'across = 1', & 
+'words = red + count(how(2, 1:red) == 3)', & 
+'if (red > 0) then', & 
+'all = 1', & 
+'do i = 1, rank', & 
+'all = all * p(i)', & 
+'end do', & 
+'p(4) = int(max(1_wp, min(64_wp, all / 65536, (p(1) + group - 1) / group)))', & 
+'wide = group * p(4)', & 
+'if (rank > 1) across = (p(1) + wide - 1) / wide', & 
+'if (rank > 2) across = across * ((p(2) + group - 1) / group)', & 
+'if (rank == 1) last = wide', & 
+'limit = min(65535_wp, 16777216_wp / (4 * words * across)) * last', & 
+'if (limit < last) return', & 
+'call buffer(res_buffer, res_size, 4 * words * across * ((min(limit, extent) + last - 1) / last), ok)', & 
+'if (.not. ok) return', & 
+'ok = .false.', & 
+'do i = 1, red', & 
+'x(i) = transfer(low_half(values(i)), 1.0)', & 
+'l(i) = low_half(values(i))', & 
+'if (how(2, i) == 3) l(i) = values(i)', & 
+'end do', & 
+'else', & 
+'limit = 65535 * group', & 
+'end if', & 
+'r = memcpy(send0(par_buffer, ''contents''), number_of(c_loc(p)), 4_wp * MAXPAR)', & 
+'per = work / extent', & 
+'allowed = kernel%rate', & 
+'if (allowed == 0) allowed = merge(per * last, FIRST_WORK, care == 2)', & 
+'if (kernel%rate == 0 .and. care == 1) allowed = min(allowed, work / 16)', & 
+'shift = 0', & 
+'parts = 0', & 
+'longest = 0', & 
+'call os_clock(begin, frequency)', & 
+'t1 = begin', & 
+'do while (shift < extent)', & 
+'n = min(limit, extent - shift, max(last, int(allowed / per / last, kind=wp) * last))', & 
+'u = [shift, 0_wp]', & 
+'grid = [(n + last - 1) / last, 1_wp, 1_wp]', & 
+'threads = [group, 1_wp, 1_wp]', & 
+'if (rank == 2) then', & 
+'grid = [(p(1) + wide - 1) / wide, (n + last - 1) / last, 1_wp]', & 
+'threads = [group, group, 1_wp]', & 
+'else if (rank == 3) then', & 
+'grid = [(p(1) + wide - 1) / wide, (p(2) + group - 1) / group, (n + last - 1) / last]', & 
+'threads = [group, group, group]', & 
+'end if', & 
+'pool = pool_push()', & 
+'commands = send0(queue, ''commandBuffer'')', & 
+'encoder = 0', & 
+'if (commands /= 0) encoder = send0(commands, ''computeCommandEncoder'')', & 
+'if (encoder == 0) then', & 
+'if (report) write(0, ''(a)'') ''metal: no commands''', & 
+'call pool_pop(pool)', & 
+'return', & 
+'end if', & 
+'r = send1(encoder, ''setComputePipelineState:'', pipeline)', & 
+'r = send3(encoder, ''setBuffer:offset:atIndex:'', par_buffer, 0_wp, 0_wp)', & 
+'do i = 1, narr', & 
+'r = send3(encoder, ''setBuffer:offset:atIndex:'', buffers(i), offsets(i), int(i, kind=wp))', & 
+'end do', & 
+'if (red > 0) r = send3(encoder, ''setBuffer:offset:atIndex:'', res_buffer, 0_wp, int(narr + 1, kind=wp))', & 
+'r = send3(encoder, ''setBytes:length:atIndex:'', number_of(c_loc(u)), 16_wp, 30_wp)', & 
+'r = send2(encoder, ''dispatchThreadgroups:threadsPerThreadgroup:'', number_of(c_loc(grid)), number_of(c_loc(threads)))', & 
+'r = send0(encoder, ''endEncoding'')', & 
+'r = send0(commands, ''commit'')', & 
+'r = send0(commands, ''waitUntilCompleted'')', & 
+'status = send0(commands, ''status'')', & 
+'if (status /= 4) then', & 
+'call say_error(''metal: the GPU has failed'', send0(commands, ''error''))', & 
+'call pool_pop(pool)', & 
+'return', & 
+'end if', & 
+'call pool_pop(pool)', & 
+'if (red > 0) call collect(x, l, how, red, words, int(across * ((n + last - 1) / last)))', & 
+'t0 = t1', & 
+'call os_clock(t1, frequency)', & 
+'ms = 1000.0d0 * real(t1 - t0, kind=8) / real(frequency, kind=8)', & 
+'longest = max(longest, ms)', & 
+'shift = shift + n', & 
+'parts = parts + 1', & 
+'if (n < extent) then', & 
+'if (ms < 25) then', & 
+'allowed = max(allowed, 4 * per * n)', & 
+'else', & 
+'allowed = max(per * last, per * n * min(4.0d0, 100 / ms))', & 
+'end if', & 
+'end if', & 
+'end do', & 
+'kernel%rate = allowed', & 
+'do i = 1, red', & 
+'if (how(2, i) == 2) then', & 
+'values(i) = iand(int(transfer(real(x(i), kind=4), 0), kind=wp), 4294967295_wp)', & 
+'else', & 
+'values(i) = l(i)', & 
+'end if', & 
+'end do', & 
+'call os_clock(t1, frequency)', & 
+'if (report) write(0, ''(a,i0,a,i0,a,f8.4,a,f8.4,a)'') ''metal: '', extent, '' iterations in '', parts, '' parts, '', &', & 
+'real(t1 - begin, kind=8) / real(frequency, kind=8), '' s (the longest '', longest / 1000, '' s)''', & 
+'ok = .true.', & 
+'end subroutine run', & 
+'subroutine collect(x, l, how, red, words, groups)', & 
+'real(8), intent(inout) :: x(50)', & 
+'integer(wp), intent(inout) :: l(50)', & 
+'integer, intent(in) :: how(2, 50), red, groups', & 
+'integer(wp), intent(in) :: words', & 
+'integer, pointer :: r(:, :)', & 
+'integer(wp) :: a, m', & 
+'integer :: i, k, at, op', & 
+'real(8) :: y', & 
+'call c_f_pointer(pointer_of(send0(res_buffer, ''contents'')), r, [int(words), groups])', & 
+'at = 0', & 
+'do k = 1, red', & 
+'at = at + 1', & 
+'op = how(1, k)', & 
+'if (how(2, k) == 2) then', & 
+'do i = 1, groups', & 
+'y = transfer(r(at, i), 1.0)', & 
+'select case (op)', & 
+'case (1)', & 
+'x(k) = x(k) + y', & 
+'case (2)', & 
+'x(k) = x(k) * y', & 
+'case (3)', & 
+'if (y > x(k) .or. y /= y) x(k) = y', & 
+'case default', & 
+'if (y < x(k) .or. y /= y) x(k) = y', & 
+'end select', & 
+'end do', & 
+'cycle', & 
+'end if', & 
+'if (how(2, k) == 3) at = at + 1', & 
+'a = l(k)', & 
+'do i = 1, groups', & 
+'if (how(2, k) == 3) then', & 
+'m = ior(shiftl(int(r(at, i), kind=wp), 32), iand(int(r(at-1, i), kind=wp), 4294967295_wp))', & 
+'else', & 
+'m = r(at, i)', & 
+'end if', & 
+'select case (op)', & 
+'case (1)', & 
+'a = a + m', & 
+'case (2)', & 
+'a = a * m', & 
+'case (3)', & 
+'a = max(a, m)', & 
+'case (4)', & 
+'a = min(a, m)', & 
+'case (5, 8)', & 
+'a = iand(a, m)', & 
+'case (6, 9)', & 
+'a = ior(a, m)', & 
+'case (10)', & 
+'a = ieor(ieor(a, m), 1_wp)', & 
+'case default', & 
+'a = ieor(a, m)', & 
+'end select', & 
+'if (how(2, k) /= 3) a = low_half(a)', & 
+'end do', & 
+'l(k) = a', & 
+'end do', & 
+'end subroutine collect', & 
+'end module enfor_metal' ]  
+  character(len=120), parameter :: source_text(6976) = [source_1, source_2, source_3, source_4, source_5, source_6, &
 source_7, source_8, source_9, source_10, source_11, source_12, source_13, &
 source_14, source_15, source_16, source_17, source_18, source_19, source_20, &
 source_21, source_22, source_23, source_24, source_25, source_26, source_27, &
-source_28, source_29]
+source_28, source_29, source_30, source_31, source_32, source_33, source_34, &
+source_35]
 end module m_blob
 module fold_inverse
 use r_math, only: exp => rt_exp, log => rt_log, sin => rt_sin, cos => rt_cos
@@ -9756,6 +11186,453 @@ real(4), intent(in) :: x
 erfc_scaled4 = real(erfc_scaled8(real(x, kind=8)), kind=4)
 end function erfc_scaled4
 end module fold_erf
+module fold_degrees
+use r_math, only: exp => rt_exp, log => rt_log, sin => rt_sin, cos => rt_cos
+implicit none
+private
+public :: sind, cosd, tand, asind, acosd, atand, atan2d, &
+sinpi, cospi, tanpi, asinpi, acospi, atanpi, atan2pi
+public :: sind8, cosd8, tand8, asind8, acosd8, atand8, atan2d8, &
+sinpi8, cospi8, tanpi8, asinpi8, acospi8, atanpi8, atan2pi8
+interface sind
+module procedure sind8, sind4
+end interface sind
+interface cosd
+module procedure cosd8, cosd4
+end interface cosd
+interface tand
+module procedure tand8, tand4
+end interface tand
+interface asind
+module procedure asind8, asind4
+end interface asind
+interface acosd
+module procedure acosd8, acosd4
+end interface acosd
+interface atand
+module procedure atand8, atand4, atan2d8, atan2d4
+end interface atand
+interface atan2d
+module procedure atan2d8, atan2d4
+end interface atan2d
+interface sinpi
+module procedure sinpi8, sinpi4
+end interface sinpi
+interface cospi
+module procedure cospi8, cospi4
+end interface cospi
+interface tanpi
+module procedure tanpi8, tanpi4
+end interface tanpi
+interface asinpi
+module procedure asinpi8, asinpi4
+end interface asinpi
+interface acospi
+module procedure acospi8, acospi4
+end interface acospi
+interface atanpi
+module procedure atanpi8, atanpi4, atan2pi8, atan2pi4
+end interface atanpi
+interface atan2pi
+module procedure atan2pi8, atan2pi4
+end interface atan2pi
+integer(8), parameter :: UPPER = -134217728_8
+integer, parameter :: DEGREES = 1, HALVES = 2
+real(8), parameter :: QUARTER(2) = [90.0d0, 0.5d0]
+real(8), parameter :: RAD_H(2) = [0.017453292519943295d0, 3.141592653589793d0]
+real(8), parameter :: RAD_L(2) = [2.9486522708701687d-19, 1.2246467991473532d-16]
+real(8), parameter :: UNIT_H(2) = [57.29577951308232d0, 0.3183098861837907d0]
+real(8), parameter :: UNIT_L(2) = [-1.9878495670576283d-15, -1.9678676675182486d-17]
+real(8), parameter :: LARGE = 1.6069380442589903d60
+real(8), parameter :: SIXTH_H = -0.16666666666666666d0, SIXTH_L = -9.25185853854297d-18
+real(8), parameter :: SIN_C(0:6) = [ &
+0.008333333333333333d0, -0.0001984126984126984d0, 2.7557319223984486d-06, -2.5052108384076068d-08, &
+1.6059043204736984d-10, -7.647013519747852d-13, 2.7937467411906347d-15]
+real(8), parameter :: COS_C(0:6) = [ &
+0.041666666666666664d0, -0.0013888888888888887d0, 2.4801587301584632d-05, -2.755731922139249d-07, &
+2.0876755787492604d-09, -1.1470460319209511d-11, 4.745838412531023d-14]
+contains
+elemental real(8) function rest(a, b, p) result(r)
+real(8), intent(in) :: a, b, p
+real(8) :: ah, bh
+ah = transfer(iand(transfer(a, 0_8), UPPER), 0.0d0)
+bh = transfer(iand(transfer(b, 0_8), UPPER), 0.0d0)
+r = (((ah * bh - p) + ah * (b - bh)) + (a - ah) * bh) + (a - ah) * (b - bh)
+end function rest
+elemental real(8) function tiny_product(x, h, l) result(r)
+real(8), intent(in) :: x, h, l
+real(8) :: y
+y = x * LARGE
+r = y * h
+r = (r + (rest(y, h, r) + y * l)) / LARGE
+end function tiny_product
+elemental subroutine wave(r, u, s, sl, c, cl)
+real(8), intent(in) :: r
+integer, intent(in) :: u
+real(8), intent(out) :: s, sl, c, cl
+real(8) :: h, l, z, zl, q, ql, t, tl
+h = r * RAD_H(u)
+l = rest(r, RAD_H(u), h) + r * RAD_L(u)
+z = h * h
+zl = rest(h, h, z) + 2 * h * l
+q = z * h
+ql = rest(z, h, q) + (zl * h + z * l)
+t = q * SIXTH_H
+tl = rest(q, SIXTH_H, t) + (q * SIXTH_L + ql * SIXTH_H)
+q = q * z * (SIN_C(0) + z * (SIN_C(1) + z * (SIN_C(2) + z * (SIN_C(3) + z * (SIN_C(4) + z * (SIN_C(5) &
++ z * SIN_C(6)))))))
+q = q + (tl + l)
+s = h + t
+sl = ((h - s) + t) + q
+q = z * z * (COS_C(0) + z * (COS_C(1) + z * (COS_C(2) + z * (COS_C(3) + z * (COS_C(4) + z * (COS_C(5) &
++ z * COS_C(6)))))))
+q = q - 0.5d0 * zl
+c = 1 - 0.5d0 * z
+cl = ((1 - c) - 0.5d0 * z) + q
+end subroutine wave
+elemental subroutine turn(x, u, s, sl, c, cl)
+real(8), intent(in) :: x
+integer, intent(in) :: u
+real(8), intent(out) :: s, sl, c, cl
+real(8) :: r, h
+integer :: n
+sl = 0
+cl = 0
+if (.not. abs(x) <= huge(x)) then
+s = x - x
+c = s
+return
+end if
+r = mod(x, 4 * QUARTER(u))
+n = nint(r / QUARTER(u))
+r = r - n * QUARTER(u)
+if (r == 0) then
+s = sign(0.0d0, x)
+c = 1
+else if (abs(r) < 1.0d-100) then
+s = tiny_product(r, RAD_H(u), RAD_L(u))
+c = 1
+else
+call wave(r, u, s, sl, c, cl)
+end if
+n = iand(n, 3)
+if (iand(n, 1) /= 0) then
+h = s
+s = c
+c = -h
+h = sl
+sl = cl
+cl = -h
+end if
+if (n >= 2) then
+s = -s
+sl = -sl
+c = -c
+cl = -cl
+end if
+if (r == 0) then
+if (s == 0) s = sign(0.0d0, x)
+if (c == 0) c = 0
+end if
+end subroutine turn
+elemental real(8) function sine(x, u) result(r)
+real(8), intent(in) :: x
+integer, intent(in) :: u
+real(8) :: s, sl, c, cl
+call turn(x, u, s, sl, c, cl)
+r = s
+if (sl /= 0) r = s + sl
+end function sine
+elemental real(8) function cosine(x, u) result(r)
+real(8), intent(in) :: x
+integer, intent(in) :: u
+real(8) :: s, sl, c, cl
+call turn(x, u, s, sl, c, cl)
+r = c
+if (cl /= 0) r = c + cl
+end function cosine
+elemental real(8) function tangent(x, u) result(r)
+real(8), intent(in) :: x
+integer, intent(in) :: u
+real(8) :: s, sl, c, cl, h, p
+call turn(x, u, s, sl, c, cl)
+if (sl == 0 .and. cl == 0) then
+r = s / c
+return
+end if
+h = c + cl
+cl = (c - h) + cl
+c = h
+h = s + sl
+sl = (s - h) + sl
+s = h
+r = s / c
+p = r * c
+r = r + ((sl - r * cl) - rest(r, c, p) + (s - p)) / c
+end function tangent
+elemental subroutine arc(x, xl, u, r, rl)
+real(8), intent(in) :: x, xl
+integer, intent(in) :: u
+real(8), intent(out) :: r, rl
+real(8) :: s, sl, c, cl
+r = asin(x) * UNIT_H(u)
+call wave(r, u, s, sl, c, cl)
+rl = ((x - s) + (xl - sl)) / c * UNIT_H(u)
+end subroutine arc
+elemental subroutine half_arc(x, u, r, rl)
+real(8), intent(in) :: x
+integer, intent(in) :: u
+real(8), intent(out) :: r, rl
+real(8) :: t, h, l, p
+t = 0.5d0 * (1 - x)
+r = 0
+rl = 0
+if (t == 0) return
+h = sqrt(t)
+p = h * h
+l = ((t - p) - rest(h, h, p)) / (2 * h)
+call arc(h, l, u, r, rl)
+end subroutine half_arc
+elemental real(8) function together(a, b, bl) result(r)
+real(8), intent(in) :: a, b, bl
+r = a + b
+r = r + (((a - r) + b) + bl)
+end function together
+elemental real(8) function arc_sine(x, u) result(r)
+real(8), intent(in) :: x
+integer, intent(in) :: u
+real(8) :: a, h, l
+a = abs(x)
+if (a < 1.0d-100) then
+r = x
+if (x /= 0) r = tiny_product(x, UNIT_H(u), UNIT_L(u))
+return
+else if (a <= 0.5d0) then
+call arc(a, 0.0d0, u, h, l)
+r = h + l
+else if (a <= 1) then
+call half_arc(a, u, h, l)
+r = together(QUARTER(u), -2 * h, -2 * l)
+else
+r = (x - x) / (x - x)
+end if
+r = sign(r, x)
+end function arc_sine
+elemental real(8) function arc_cosine(x, u) result(r)
+real(8), intent(in) :: x
+integer, intent(in) :: u
+real(8) :: a, h, l
+a = abs(x)
+if (a < 1.0d-100) then
+r = QUARTER(u)
+else if (a <= 0.5d0) then
+call arc(a, 0.0d0, u, h, l)
+if (x > 0) then
+r = together(QUARTER(u), -h, -l)
+else
+r = together(QUARTER(u), h, l)
+end if
+else if (a <= 1) then
+call half_arc(a, u, h, l)
+if (x > 0) then
+r = 2 * (h + l)
+else
+r = together(2 * QUARTER(u), -2 * h, -2 * l)
+end if
+else
+r = (x - x) / (x - x)
+end if
+end function arc_cosine
+elemental real(8) function arc_tangent(y, x, u) result(r)
+real(8), intent(in) :: y, x
+integer, intent(in) :: u
+real(8) :: a, b, h, l, q, ql, s, sl, c, cl, p
+a = abs(y)
+b = abs(x)
+if (a /= a .or. b /= b) then
+r = a + b
+return
+end if
+if (a > huge(a)) then
+a = 1
+if (b <= huge(b)) b = 0
+end if
+if (b > huge(b)) then
+b = 1
+if (abs(y) <= huge(a)) a = 0
+end if
+if (max(a, b) > 1.0d200) then
+a = a / LARGE
+b = b / LARGE
+else if (max(a, b) < 1.0d-200) then
+a = a * LARGE
+b = b * LARGE
+end if
+h = min(a, b)
+l = max(a, b)
+if (h == 0) then
+r = 0
+if (a > b) r = QUARTER(u)
+if (a <= b .and. sign(1.0d0, x) < 0) r = 2 * QUARTER(u)
+r = sign(r, y)
+return
+end if
+q = h / l
+if (q < 1.0d-60) then
+r = QUARTER(u)
+if (a < b .and. x < 0) r = 2 * r
+if (a < b .and. x > 0) then
+if (abs(y) < 1.0d50 .and. abs(x) < 1.0d200 .and. abs(x) > 1.0d-200) then
+h = abs(y) * LARGE
+l = abs(x)
+else if (h < 1.0d50) then
+h = h * LARGE
+else
+h = h / l
+r = sign(h * UNIT_H(u), y)
+return
+end if
+q = h / l
+p = q * l
+ql = ((h - p) - rest(q, l, p)) / l
+p = q * UNIT_H(u)
+r = (p + (rest(q, UNIT_H(u), p) + (q * UNIT_L(u) + ql * UNIT_H(u)))) / LARGE
+end if
+r = sign(r, y)
+return
+end if
+p = q * l
+ql = ((h - p) - rest(q, l, p)) / l
+r = atan(q) * UNIT_H(u)
+call wave(r, u, s, sl, c, cl)
+p = q * c
+p = (((p - s) + rest(q, c, p)) + ((q * cl + ql * c) - sl)) * c * UNIT_H(u)
+if (a <= b) then
+if (x > 0) then
+r = r + p
+else
+r = together(2 * QUARTER(u), -r, -p)
+end if
+else if (x > 0) then
+r = together(QUARTER(u), -r, -p)
+else
+r = together(QUARTER(u), r, p)
+end if
+r = sign(r, y)
+end function arc_tangent
+elemental real(8) function sind8(x)
+real(8), intent(in) :: x
+sind8 = sine(x, DEGREES)
+end function sind8
+elemental real(4) function sind4(x)
+real(4), intent(in) :: x
+sind4 = real(sind8(real(x, kind=8)), kind=4)
+end function sind4
+elemental real(8) function cosd8(x)
+real(8), intent(in) :: x
+cosd8 = cosine(x, DEGREES)
+end function cosd8
+elemental real(4) function cosd4(x)
+real(4), intent(in) :: x
+cosd4 = real(cosd8(real(x, kind=8)), kind=4)
+end function cosd4
+elemental real(8) function tand8(x)
+real(8), intent(in) :: x
+tand8 = tangent(x, DEGREES)
+end function tand8
+elemental real(4) function tand4(x)
+real(4), intent(in) :: x
+tand4 = real(tand8(real(x, kind=8)), kind=4)
+end function tand4
+elemental real(8) function asind8(x)
+real(8), intent(in) :: x
+asind8 = arc_sine(x, DEGREES)
+end function asind8
+elemental real(4) function asind4(x)
+real(4), intent(in) :: x
+asind4 = real(asind8(real(x, kind=8)), kind=4)
+end function asind4
+elemental real(8) function acosd8(x)
+real(8), intent(in) :: x
+acosd8 = arc_cosine(x, DEGREES)
+end function acosd8
+elemental real(4) function acosd4(x)
+real(4), intent(in) :: x
+acosd4 = real(acosd8(real(x, kind=8)), kind=4)
+end function acosd4
+elemental real(8) function atand8(x)
+real(8), intent(in) :: x
+atand8 = arc_tangent(x, 1.0d0, DEGREES)
+end function atand8
+elemental real(4) function atand4(x)
+real(4), intent(in) :: x
+atand4 = real(atand8(real(x, kind=8)), kind=4)
+end function atand4
+elemental real(8) function atan2d8(y, x)
+real(8), intent(in) :: y, x
+atan2d8 = arc_tangent(y, x, DEGREES)
+end function atan2d8
+elemental real(4) function atan2d4(y, x)
+real(4), intent(in) :: y, x
+atan2d4 = real(atan2d8(real(y, kind=8), real(x, kind=8)), kind=4)
+end function atan2d4
+elemental real(8) function sinpi8(x)
+real(8), intent(in) :: x
+sinpi8 = sine(x, HALVES)
+end function sinpi8
+elemental real(4) function sinpi4(x)
+real(4), intent(in) :: x
+sinpi4 = real(sinpi8(real(x, kind=8)), kind=4)
+end function sinpi4
+elemental real(8) function cospi8(x)
+real(8), intent(in) :: x
+cospi8 = cosine(x, HALVES)
+end function cospi8
+elemental real(4) function cospi4(x)
+real(4), intent(in) :: x
+cospi4 = real(cospi8(real(x, kind=8)), kind=4)
+end function cospi4
+elemental real(8) function tanpi8(x)
+real(8), intent(in) :: x
+tanpi8 = tangent(x, HALVES)
+end function tanpi8
+elemental real(4) function tanpi4(x)
+real(4), intent(in) :: x
+tanpi4 = real(tanpi8(real(x, kind=8)), kind=4)
+end function tanpi4
+elemental real(8) function asinpi8(x)
+real(8), intent(in) :: x
+asinpi8 = arc_sine(x, HALVES)
+end function asinpi8
+elemental real(4) function asinpi4(x)
+real(4), intent(in) :: x
+asinpi4 = real(asinpi8(real(x, kind=8)), kind=4)
+end function asinpi4
+elemental real(8) function acospi8(x)
+real(8), intent(in) :: x
+acospi8 = arc_cosine(x, HALVES)
+end function acospi8
+elemental real(4) function acospi4(x)
+real(4), intent(in) :: x
+acospi4 = real(acospi8(real(x, kind=8)), kind=4)
+end function acospi4
+elemental real(8) function atanpi8(x)
+real(8), intent(in) :: x
+atanpi8 = arc_tangent(x, 1.0d0, HALVES)
+end function atanpi8
+elemental real(4) function atanpi4(x)
+real(4), intent(in) :: x
+atanpi4 = real(atanpi8(real(x, kind=8)), kind=4)
+end function atanpi4
+elemental real(8) function atan2pi8(y, x)
+real(8), intent(in) :: y, x
+atan2pi8 = arc_tangent(y, x, HALVES)
+end function atan2pi8
+elemental real(4) function atan2pi4(y, x)
+real(4), intent(in) :: y, x
+atan2pi4 = real(atan2pi8(real(y, kind=8), real(x, kind=8)), kind=4)
+end function atan2pi4
+end module fold_degrees
 module fold_gamma
 use r_math, only: exp => rt_exp, log => rt_log, sin => rt_sin, cos => rt_cos
 implicit none

@@ -1,6 +1,7 @@
 ; rtx64.asm - runtime library for 64-bit Windows programs, placed at the start of every image.
 ; build: nasm -f bin rtx64.asm -o rtx64.bin; nasm -f bin -DLINUX rtx64.asm -o rtl64.bin for Linux, with linux.asm;
 ; nasm -f bin -DLINUX -DWASM rtx64.asm -o rta64.bin for WebAssembly: without threads, signals and tests of the processor
+; (-DTRACEBACK, rtb64.bin: the same with the traceback, see sv_frame)
 ; with -DBARE -DBASE=400000h rtq64.bin, with -DBARE -DBASE=4FF50000h -DSMALL rtp64.bin for RISC-V without an operating system
 ; with -DARM for AArch64, see src/m_arm64.f90 and linux.asm
 ; Image base 400000h; the first 3072 bytes are the initialised data at 401000h, the rest is the code
@@ -98,6 +99,9 @@ STRINGS equ 65536
         jmp strict near rt_start
 %ifdef WASM
         jmp strict near finish
+%ifdef TRACEBACK
+        jmp strict near divide  ; at 10, see src/m_wasm.f90 (check_divisor)
+%endif
 %endif
         times 64-($-$$) db 0CCh
 %macro  ent 1
@@ -512,6 +516,26 @@ sv_frame:                       ; (info): integer(8) info(9), see os_frame in li
         mov rcx,[mainhigh]
         mov [rax+80],rcx
 %endif
+        ret
+%elifdef TRACEBACK              ; WebAssembly (rtb64.bin): src/m_wasm.f90 writes the frame of the caller and the return address
+        mov ecx,[tbtable]       ; below the stack pointer before each call, as push rbp would
+        mov [rax+16],rcx
+        mov rcx,[tb_pc]
+        mov [rax+8],rcx
+        jrcxz .own
+        mov rcx,[tb_bp]         ; after a trap, see wasm/host.js
+        mov [rax],rcx
+        mov rcx,[tb_sp]
+        mov [rax+40],rcx
+        jmp .stack
+.own:   mov rcx,[rsp-8]         ; the frame of the procedure that calls this one
+        mov [rax],rcx
+        mov [rax+40],rsp
+.stack: mov qword [rax+24],16   ; the stack ends at 0
+        mov qword [rax+72],16
+        mov rcx,[args]
+        mov [rax+32],rcx
+        mov [rax+80],rcx
         ret
 %endif
 %ifdef ARM
@@ -1390,6 +1414,10 @@ vother  times 4 dq 7FFFFFFFFFFFFFFFh    ; 160
 vsign4  times 4 dq 8000000080000000h    ; 192
 vother4 times 4 dq 7FFFFFFF7FFFFFFFh    ; 224
         times 256-($-$$) db 0
+%ifdef TRACEBACK
+tbframe dd 0                    ; 256 WebAssembly: the frame of the innermost procedure, see src/m_wasm.f90 and wasm/host.js
+        dd 0
+%endif
 %ifdef LINUX
 %define NEWLINE 10
 %else

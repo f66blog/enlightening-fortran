@@ -1,0 +1,2 @@
+// for tests without a Mac: the text that src/m_msl.f90 makes includes <metal_stdlib>; this one is tests/msl_shim.h
+#include "../msl_shim.h"

@@ -206,7 +206,10 @@ contains
       call execute(huge(1))
     else
       busy = .true.
-      if (nthread == 0) call start_pool(code_at)
+      if (nthread == 0) then
+        if (index(compiler_options(), '-fast') > 0) pool(6) = 40896       ! subnormal numbers are 0, as in the first thread
+        call start_pool(code_at)
+      end if
       call os_clock(t0, frequency)
       call execute(1)                      ! the first part shows how much work it is
       call os_clock(t1, frequency)

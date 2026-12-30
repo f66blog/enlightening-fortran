@@ -2,7 +2,7 @@
 
 An essential, turbo-fast subset of modern Fortran. The compiler, `enfor`, is written in that subset and compiles itself.
 
-モダンFortranだけのサブセットと、そのコンパイラ`enfor`です。Fortranで書かれていて、自分自身（約6万7千行）を数秒で翻訳できます。
+モダンFortranだけのサブセットと、そのコンパイラ`enfor`です。Fortranで書かれていて、自分自身（約7万1千行）を数秒で翻訳できます。
 アセンブラもリンカもランタイムライブラリも使わず、実行ファイルを直接書き出します。
 
 **ブラウザで試せます：<https://f66blog.github.io/enlightening-fortran/>**
@@ -30,9 +30,11 @@ assembler, a linker or a runtime library. The manual is in Japanese; the comment
 | `-riscv32`、`-esp32p4` | OSのないRISC-V 32ビット（QEMU、マイコンESP32-P4） |
 
 - `do concurrent`のループは、複数のコア（`-parallel`）やGPU（`-gpu`）で計算できます
+- Fortran 2023の、度で測る三角関数（`sind`など）と半回転で測る三角関数（`sinpi`など）があります。`sind(30.0d0)`はちょうど0.5です
 - 計算結果は、どの対象でも最後の桁まで同じになるように作っています（`-fast`、GPU、32ビットの一部を除く）
 - CのAPIやライブラリは`bind(c)`で呼べます
 - 実行時エラーで止まったときは、呼び出しの経過（traceback）を示します。指定は要らず、正常に動く間の速さも変わりません
+  （WebAssemblyでは、小さな手続きを非常に多く呼ぶプログラムが少し遅くなります。`-fast`では入れません）
 
 ### traceback
 
@@ -43,8 +45,9 @@ assembler, a linker or a runtime library. The manual is in Japanese; the comment
 
 添字の誤り（`-check`）、0での割り算、不正なメモリー参照、スタックあふれ、入出力の誤り、`error stop`で、止まった行と、そこまでの呼び出しを
 内側から順に示します。`do concurrent`を別のコアが計算している最中の誤りでも、それを囲む手続きと呼び出し元まで出ます。
-Windows（64、32ビット）、Linux（x86-64、AArch64、RISC-V）、macOSで使えます。DOSでは、0での割り算などCPUの例外は
-DPMIホストに任せます。ブラウザとESP32-P4では、まだ出ません。
+Windows（64、32ビット）、Linux（x86-64、AArch64、RISC-V）、macOS、WebAssembly（Node.jsとブラウザ、Webページ）で使えます。
+DOSでは、0での割り算などCPUの例外はDPMIホストに任せます。ESP32-P4では、まだ出ません。WebAssemblyで`-fast`を付けると、
+`-check`がなければ表を入れません。ブラウザが止まった場所を教えないとき（Safari）は、いちばん内側の手続きは名前だけになります。
 
 ### GPU（`-gpu`）
 
@@ -56,7 +59,21 @@ DPMIホストに任せます。ブラウザとESP32-P4では、まだ出ませ�
 | Linux（x86-64） | Vulkan | AMD Radeon（Ryzen内蔵） |
 | Linux（AArch64） | Vulkan | NVIDIA GB10、**Raspberry Pi 500内蔵のVideoCore VII** |
 | ブラウザ | WebGPU | iPad |
-| macOS | 未対応（Metalに今後対応する予定） | |
+| macOS（Appleシリコン） | Metal | Apple M4 |
+
+速さの例（`samples/gpu_loops.f90`を`-fast`で。M4のMac mini、10コア。ミリ秒、2回目からの最良）：
+
+| 計算 | 1コア | `-parallel` | `-gpu` |
+|---|---:|---:|---:|
+| Mandelbrot集合（1024 x 1024、1000回まで） | 473.4 | 80.8 | 2.8 |
+| 32768個の物体の重力 | 1746.2 | 451.0 | 26.2 |
+| `y = y + a * x`（1200万要素） | 1.7 | 1.4 | 1.7 |
+| `y = sin(6 * x) * exp(-x)`（1200万要素） | 68.0 | 13.3 | 2.1 |
+| 2乗の和、最大、最小、個数（1200万要素） | 56.5 | 8.4 | 1.6 |
+| 円の中の格子点（1億点） | 102.5 | 21.6 | 3.6 |
+
+大きな配列は、写さずにそのままGPUへ貸します（Appleシリコンは、CPUとGPUがメモリーを共有しています）。最初の1回は、カーネルの翻訳に約0.05秒かかります。
+`y = y + a * x`のように、GPUにしても速くならない計算は、自動でCPUに回します。`real(8)`の計算は、GPUではなくCPUで行います。
 
 ## 使い始める
 
@@ -111,7 +128,7 @@ end subroutine axpy
 
 変数のレジスタへの割り当て、手続きの展開、ループの番地の計算、複数の要素の同時計算は、x64の段階で済ませます。翻訳部は、その機械語を
 解読して手続きと区画に分け、どのレジスタとフラグがどこで必要かを調べてから、相手の命令に置き換えます。
-例外は、32ビットのWindowsとDOS（386の命令を直接作る）と、GPU（`do concurrent`のソースからSPIR-Vを作り、ブラウザ用にはそれをWGSLに直す）です。
+例外は、32ビットのWindowsとDOS（386の命令を直接作る）と、GPU（`do concurrent`のソースからSPIR-Vを作り、ブラウザ用にはそれをWGSLに、Mac用にはMSLに直す）です。
 
 最初からそう設計したのではありません。先にx64版が完成し、よく試験してあったので、それを土台にするのが近道でした。
 

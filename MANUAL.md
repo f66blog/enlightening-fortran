@@ -19,8 +19,12 @@ x86-64、ARM 64ビット（AArch64）、RISC-V 64ビットのLinuxプログラ�
 - `-O0`    最適化しない（64ビット版のみ。変数をレジスタに置かず、配列要素の番地を毎回計算し、1要素ずつ計算し、手続きを展開しない。結果は同じ）
 - `-avx2`  複数の要素の同時計算にAVX2の命令を使う（64ビット版のみ。結果は同じ）。できたEXEはAVX2とFMAのあるCPUが必要で、
   ない場合は起動時にその旨を表示して終わる
-- `-fast`  最後の桁が変わってもよいので、速くする（64ビット版のみ）。総和、積、最大、最小を、いくつかの部分に分けて計算してからまとめる。
-  `-avx2`も付けると、`a*b + c`を1回の丸めで計算する命令（FMA）を使う。付けなければ、結果は常に`-O0`と同じ
+- `-fast`  最後の桁が変わってもよいので、速くする（64ビット版のみ）。0に近すぎて桁が落ちた数（非正規化数。`real(8)`で約2.2e-308未満、
+  `real(4)`で約1.2e-38未満）は、入力も結果も0とみなす。多くのCPUは、これを普通の数の100倍近い時間をかけて計算するため（x86-64ではMXCSRの
+  FTZとDAZ、ARM64とmacOSではFPCRのFZを、主プログラムの始めとスレッドに設定する。呼び出したCの関数にも効く。RISC-Vとブラウザにはこの設定がない）。総和、積、最大、最小を、いくつかの部分に分けて計算してからまとめる。
+  `-avx2`も付けると、`a*b + c`を1回の丸めで計算する命令（FMA）を使う。付けなければ、結果は常に`-O0`と同じ。
+  `-wasm`では、`-check`がなければ`-notraceback`と同じく、実行時エラーの経過を示すための表と印を入れない（速さを優先する。
+  「実行時エラーの場所」を参照）。ほかの対象の`-fast`では表を入れる
 - `-gpu`   `do concurrent`をGPUでも計算できるようにする（64ビット版のみ。「GPUで計算する」を参照）
 - `-parallel` `do concurrent`を複数のCPUコアで計算する（64ビット版のみ。「複数のコアで計算する」を参照）
 - `-stack` スタックの大きさ（既定1024KB）
@@ -97,7 +101,7 @@ PATHのいずれかに置いてください（Windows 3.1/9xのDOS窓では不�
 ## 実行時エラーの場所（traceback）
 
 実行時エラーで止まると、メッセージの後に、そのとき動いていた手続きとその行を、内側から順に標準エラー出力に表示します。
-64ビットのWindows用とLinux用、ARM64用、macOS用、RISC-V 64用、32ビットWindows用、DOS用で表示します。
+64ビットのWindows用とLinux用、ARM64用、macOS用、RISC-V 64用、32ビットWindows用、DOS用、WebAssembly用（Node.jsとブラウザ）で表示します。
 
     Runtime error: subscript 11 out of bounds at line 8
       inner     tb.f90:8
@@ -118,7 +122,23 @@ PATHのいずれかに置いてください（Windows 3.1/9xのDOS窓では不�
   主スレッドのスタックの範囲を返す。Linuxのスレッドの範囲は`rt\par64.asm`の`spawn`が`gs:1478h`と`gs:1480h`に置く）
 - DOS用では、0での割り算、不正なメモリー参照、スタックあふれは前と同じくDPMIのホスト（CWSDPMIなど）に任せるので、
   表示しない。それ以外の誤り（`-check`の検査、割付け、入出力、`error stop`）は表示する
-- ESP32-P4用とWebAssembly用では、まだ表示しない（メッセージは前と同じ）
+- ESP32-P4用（と`-riscv32`）では、まだ表示しない（メッセージは前と同じ）
+- WebAssembly用（`-wasm`）：`-fast`を付けると、`-check`がなければ表を入れない（`-notraceback`と同じ。前と同じ出力で、速さも
+  前と同じ）。`-fast -check`なら入れる。ほかの対象の`-fast`は変わらない
+- WebAssembly用のしくみ：x64のコードを翻訳したものなので、フレームの鎖も翻訳の側で作る（`src\m_wasm.f90`）。
+  - Fortranの手続きを呼ぶ前に、x64の`call`と`push rbp`が書く2語（x64での戻り番地と、呼ぶ側のRBP）をスタックに書く。
+    だから`[rbp]`と`[rbp+8]`はx64と同じで、`lib\r_io.f90`の`rt_traceback`がそのまま使える。`-check`などの誤りは、これで示す
+  - いちばん内側で動いているFortranの手続きのフレームを、呼ぶ前と戻った後にメモリーの決まった所（`rt\rtx64.asm`の`tbframe`）に書く
+  - 割り算の前に割る数を調べ、0なら`rt\linux.asm`の`divide`が、ほかの対象で落ちたときと同じように示す（どのブラウザでも行が出る）
+  - それ以外のtrap（不正なメモリー参照、スタックあふれ、ブラウザの呼び出しの深さの限界、割り算のあふれ）は、`wasm\host.js`の
+    `Traceback`が、`tbframe`からの鎖と`Error.stack`の関数の並びを突き合わせて示す。いちばん内側の行は、`Error.stack`が
+    モジュールの中の位置を示すとき（Chrome、Firefox、Node.js）だけ出し、示さないとき（Safari。iPadで確認）は手続きの名前だけにする。Safariはブラウザ自身のスタックが小さく、深い再帰が早めに止まる（例では、Chromeの2443回に対して534回）。
+    位置とx64の番地の対応表は、モジュールの末尾のカスタムセクション`enfor.traceback`にある（`src\m_emit.f90`の`wasm_map`）
+  - 不正なメモリー参照とスタックあふれは、`tbframe`がスタックの底の近く（その手続きのフレーム＋4 KB以内）かどうかで見分け、
+    ほかの対象と同じメッセージにする。表のないモジュールでは、前と同じく1つのメッセージ
+  - 0番地に近い番地への参照は、WebAssemblyでは誤りにならないので示せない（前と同じ。空のポインタは`-check`で見つかる）
+  - 遅くなるのは、小さな手続きを非常に多く呼ぶ場合（再帰のフィボナッチ数で約1.4倍、コンパイラ自身の翻訳で約1.2倍）。ループが主の計算はほとんど変わらない。
+    ファイルは大きくなる（コンパイラ自身では17%、gzipで32%）。Webページに入れるコンパイラ自身は`-notraceback`で作る
 - 表は翻訳の最後に、使われない手続きを除いた後で、データの末尾に置く（`src\m_emit.f90`の`make_table`）。実行時には`lib\r_io.f90`の
   `rt_traceback`がフレームの鎖（`[rbp]`と`[rbp+8]`）をたどって表を引く。落ちたときは、`rt\linux.asm`と`rt\rtx64.asm`の`crash`が
   その時点のレジスタを残してから呼ぶ。Windowsでスタックがあふれたときは、データに置いた64KBを代わりのスタックにする
@@ -138,7 +158,9 @@ PATHのいずれかに置いてください（Windows 3.1/9xのDOS窓では不�
   `SYSTEMS="-arm64 -mac -riscv64 -32 -dos"`で、ARM64用（qemu-aarch64）、macOS用（qemu-aarch64と`tests/macload.c`、
   `MACLOAD=`にその場所）、RISC-V 64用（qemu-riscv64）、32ビットWindows用（`tests/runpe.c`、`RUNPE=`）、DOS用
   （`tests/runhw.c`、`RUNHW=`）も。最後に、3000個の手続きと約3万段の再帰の大きなプログラムを、1回20秒（`BIG_TIME=`）の
-  上限付きで動かす（`BIG=0`で省く）。`-parallel`の試験は、スレッドのない`runpe64`、32ビット、DOSでは省く
+  上限付きで動かす（`BIG=0`で省く）。`-parallel`の試験は、スレッドのない`runpe64`、32ビット、DOS、WebAssemblyでは省く。
+  `SYSTEMS="-wasm"`でWebAssembly用（Node.jsと`wasm\run.js`）、さらに`BROWSER=chromium`（`firefox`、`webkit`）で、
+  Playwrightを使ってブラウザの中で動かす（`tests\run_browser.js`、`CHROME=`にChromeの場所）。`-wasm -fast`はメッセージだけを比べる
 
 ## 自己コンパイル
 
@@ -163,7 +185,7 @@ LinuxとmacOSでは`sh build.sh`（gfortran）。
     cd ..
     build
 
-`build.bat`と`selfhost.bat`はnasmを使いません。アセンブラ部分（rt\\*.asm）と`lib\f_intrinsics.f90`、`lib\f_gpu.f90`、`lib\f_par.f90`を変更したときだけ、nasmと`src\mkrt.f90`で`m_blob.f90`を作り直します。
+`build.bat`と`selfhost.bat`はnasmを使いません。アセンブラ部分（rt\\*.asm）と`lib\f_intrinsics.f90`、`lib\f_gpu.f90`、`lib\f_par.f90`、`lib\f_metal.f90`を変更したときだけ、nasmと`src\mkrt.f90`で`m_blob.f90`を作り直します。
 コマンドは`src/Makefile`の`blob`にあります（AArch64とRISC-VのGNU binutilsとgccも要ります）。nasmの版によって、同じ意味の別の命令が選ばれ、数バイト違うことがあります。
 
 ## 使えるもの
@@ -267,6 +289,10 @@ LinuxとmacOSでは`sh build.sh`（gfortran）。
 - 追加の組込み手続き（`lib\f_intrinsics.f90`にFortranで書いてあり、使ったものだけがプログラムに入る。全ターゲット共通）
   - 実数：hypot asinh acosh atanh erf erfc erfc_scaled gamma log_gamma bessel_j0 j1 jn y0 y1 yn
     （誤差は約1単位、最大でも2.3単位程度。ベッセル関数は零点の近くでは絶対誤差で約2**(-53)）
+  - 度と半回転の三角関数（F2023）：sind cosd tand asind acosd atand atan2d、sinpi cospi tanpi asinpi acospi atanpi atan2pi
+    （`atand`と`atanpi`は引数2つも可）。90度の倍数を誤差なく取り除き、約60ビットで計算して最後に1度だけ丸めるので、`sind(30.0d0)`は0.5、
+    `cosd(60.0d0)`は0.5、`tand(45.0d0)`は1、`sind(180.0d0)`は0になる。`real(8)`の誤差は0.58単位以下（6万個の乱数を多倍長の値と比べて）。
+    定数式にも使える。GPUのループには使えない（CPUで計算する）
   - ビット：shiftl shiftr shifta dshiftl dshiftr maskl maskr merge_bits ibset ibclr ibits ishftc mvbits leadz trailz popcnt
     poppar bge bgt ble blt bit_size
   - 実数の内部表現：exponent fraction scale set_exponent nearest spacing rrspacing digits precision range maxexponent
@@ -321,7 +347,7 @@ i = MessageBox(c_null_ptr, 'Hello from Fortran' // c_null_char, 'enfor' // c_nul
 - 別のスレッドから呼ばれる手続きは不可（実行時ライブラリが複数のスレッドに対応していない）
 - `.obj`や`.lib`の結合、`bind(c)`付きの変数、形状引継ぎ配列の引数（Cの記述子）は未対応
 
-## GPUで計算する（-gpu、64ビットのWindows用とLinux用）
+## GPUで計算する（-gpu、64ビットのWindows用、Linux用、macOS用）
 
     enfor -fast -avx2 -gpu samples\gpu_loops.f90 -o gpu.exe
 
@@ -489,7 +515,7 @@ Raspberry Pi 500での`samples/gpu_loops.f90`の最良値（ミリ秒、`-fast`�
 Appleシリコン（M1以降）のMacで動く実行ファイルを作ります。Xcodeもリンカも`codesign`も使わず、簡易（ad-hoc）署名まで翻訳器が付けます。
 
 - どのコンパイラからでも作れる。Linux上とmacOS上のコンパイラは実行できる形で書き出す。Windowsで作ったファイルは、写してから`chmod +x hello`とする
-- 計算結果は`-linux`と同じ。`-parallel`、`-check`、`-fast`、`-O0`も使える。`-gpu`（Metalに今後対応する予定）と`-avx2`は使えない
+- 計算結果は`-linux`と同じ。`-parallel`、`-check`、`-fast`、`-O0`も使える。`-gpu`はMetalを使う（後の「MacのGPU」）。`-avx2`は使えない
 - 同じ名前のファイルを別の内容で上書きすると、macOSが前の署名を覚えていて`Killed: 9`になることがある。そのときは消してから作り直す
 - Cの関数（`bind(c)`）は、標準のもの（`libSystem`）ならそのまま呼べる。ほかのライブラリは、`enfor -mac p.f90 Accelerate.framework`や
   `libfoo.dylib`のように並べる。システムのライブラリはファイルとしては存在しないので、名前の間違いは翻訳のときにはわからず、
@@ -616,7 +642,8 @@ OSもBIOSもライブラリも使わず、電源投入直後のプロセッサ�
 - `-gpu`も使える（「ブラウザのGPU」を参照）
 - 使えないもの：`-avx2`、`-parallel`、Cの関数の呼び出し（`bind(c)`。翻訳時の誤りになる）
 - メモリは4GBまで。番地と語の大きさはx64と同じ（ポインタは8バイト）
-- 実行時の誤りの扱いと終了コードも同じ。ただし、スタックの不足と不正なメモリ参照は区別できないので、1つのメッセージになる。
+- 実行時の誤りの扱いと終了コードも同じ。呼び出しの経過（traceback）も示す（「実行時エラーの場所」を参照）。
+  `-notraceback`と`-fast`（`-check`なし）では表を入れないので、スタックの不足と不正なメモリ参照は区別できず、1つのメッセージになる。
   0番地に近い番地の参照は検出されない（空のポインタは`-check`で検査する）
 - 必要な機能は、128ビットのSIMD、`memory.copy`、複数の値を返す関数、BigIntとの変換。どれも今の主なブラウザにある
 - 速さは、SIMDの効く計算やスタックを多く使う計算で、x64版の1〜3.3倍の時間（Node.js 22で測定）
@@ -648,12 +675,39 @@ Linuxのシステムコールと同じ形の呼び出し1つだけで、`wasm\ho
 作り直すとき：
 
     cd src
-    ..\enfor -wasm -o ..\self\enfor.wasm @files.txt
+    ..\enfor -wasm -notraceback -o ..\self\enfor.wasm @files.txt
     cd ..\wasm
     node build_page.js ..\self\enfor.wasm enfor.html
 
-試験：`tests/run_wasm.sh`（Linux上で、全部の試験の出力をLinux版と比べる）。`-trace`と`tests/trace.js`、`tests/trace.py`は`m_wasm`の誤りを探す道具で、
+試験：`tests/run_wasm.sh`（Linux上で、全部の試験の出力をLinux版と比べる）、`SYSTEMS=-wasm python3 tests/traceback.py`。`-trace`と`tests/trace.js`、`tests/trace.py`は`m_wasm`の誤りを探す道具で、
 メモリへの書き込みを1つずつ、エミュレータで動かしたx64のコードと比べる。
+
+### MacのGPU（-mac -gpu）
+
+    enfor -mac -gpu prog.f90 -o prog
+
+- `do concurrent`を、Appleシリコン（M1以降）のGPUでもMetalで計算できるようにする。Macでなくても作れる。使えるもの、使えないもの、
+  結果の約束は、Vulkanを使う`-gpu`と同じ（`integer(8)`も使える）
+- しくみ：`m_gpu`と`m_kernel`が作るSPIR-Vを、`src/m_msl.f90`がMetalの言語MSLの文章に直して実行ファイルに入れ、実行時にmacOSが翻訳する
+  （XcodeもMetalの開発ツールも要らない）。起動は`lib/f_metal.f90`で、Metalの関数はObjective-Cの実行時部品を通して実行時に探す。
+  Metalや装置がない、翻訳できない、GPUが失敗した、のどれでもCPUで計算する
+- 1 MB以上の`allocatable`などの割付けは、64 KBの境界に置き、写さずにそのままGPUに貸す（`newBufferWithBytesNoCopy`。
+  AppleシリコンのGPUはCPUとメモリーを共有する）。配列ごとに別のバッファーとして渡すので、同じ割付けの別の部分を2つの引数にしてもよい。
+  小さい配列、静的な配列、局所配列は、これまでどおり1つのバッファーに写し、変わったものだけを書き戻す。貸した割付けを解放するとき
+  （`deallocate`、`move_alloc`、代入での割付けし直し、手続きの終わり）は、GPUに忘れさせてから返すので、古いバッファーは使われない
+- CPUとGPUの選び方：まず、Vulkan版と同じく、繰返しの数から見積もった仕事が小さければCPUで計算する。大きくても、
+  `do concurrent`ごとに、初めはCPUで計算し、1つのコアで掛かると見積もった時間の合計が、1回の翻訳の時間（初めは0.05秒、以後は直前の実測）
+  に達したときにGPU用の翻訳をする。翻訳に見合わない短い計算で損をするのは、多くても翻訳1回分になる。
+  GPUで計算した時間（写す時間を含む）が、1つのコアの見積もりより長ければ、次の8回はCPUで計算し、その後もう一度GPUで試す
+  （続けて遅ければ、16回、32回、…、1024回と延ばす）。1つのコアの見積もりは、M4で`y = y + a*x`を測った速さから
+  （仕事の単位あたり15ピコ秒）。`-gpu-always`ではこの選び方をせず、いつもGPUで計算する
+- AppleのGPUは非正規化数を0とみなし、結果が非正規化数になるときも0にする（M4で確認）。
+  `-fast`なしでも、非正規化数が関わる計算だけはCPUと違うことがある。合わせるには遅くなるので、合わせない
+- 環境変数`ENFOR_GPU_REPORT`があると、装置の名前、翻訳したプログラムと時間、GPUに渡した理由と1つのコアの見積もり、貸した配列の数と
+  写したバイト数、GPUで動かした回数と時間、CPUに戻した理由、Metalの誤りの文章を標準エラー出力に書く
+- 試験：`tests/run_metal.sh`（Macがなくても、`tests/macload.c`の中のMetalの代役で動かし、Linux版と比べる。代役は、MSLをAArch64用のg++で
+  翻訳してCPUで動かし、貸したメモリーの境界と重なりも調べる）。Macの上では`sh tests/compare_metal.sh`（GPUの試験を`-mac`と
+  `-mac -gpu-always`で作って比べる。`FLAGS=-fast`も）。M4のMac mini（macOS 27.3.1）で、28本の試験が`-fast`の有無とも一致した
 
 ## 総称手続き（Fortran 2028の草案）
 
@@ -887,6 +941,7 @@ DOSBoxはx87を倍精度で近似しているので、`mod`、`exp`、`sin`な�
     src\m_macho.f90 macOSの実行ファイルと署名（-mac）　　rt\mac64.s、rt\mac64.c、rt\mac_entry.s  macOSの呼び出しと起動
     src\m_arm64.f90 x64のコードをAArch64に翻訳する（-arm64）　　rt\arm64.s  その補助（複写、Cの関数との出入り）
     src\m_wgsl.f90  GPU用のSPIR-VをWebGPUのWGSLに直す（-wasm -gpu）
+    src\m_msl.f90   GPU用のSPIR-VをMetalのMSLに直す（-mac -gpu）
     src\m_emit.f90  コードとデータの置き場、ラベル、EXE出力（PE32、DPMI）、語の大きさと配列記述子の配置
     src\m_rt.f90    コンパイラからの呼び出し（レジスタ渡し）とFortranの手続きをつなぐ表
     src\m_blob.f90  スタブとアセンブラ部分（自動生成）
@@ -897,6 +952,7 @@ DOSBoxはx87を倍精度で近似しているので、`mod`、`exp`、`sin`な�
     lib\f_intrinsics.f90 追加の組込み手続き。文面のまま`m_blob.f90`に入れ、使うものだけをプログラムと一緒に翻訳する
     lib\f_par.f90    -parallelのスレッドとreduceのまとめ　　rt\par64.asm  スレッドごとに手続きのフレームの写しで繰返しを実行する
     lib\f_gpu.f90    GPUの起動（Vulkan）と、GPU用の単精度の初等関数。係数はlib\gpugen.pyで作る
+    lib\f_metal.f90  GPUの起動（Metal）。大きな割付けをGPUに貸す
     lib\specgen.py  その係数を作る計算（ビルドには不要）
     lib\mathgen.py  src\r_math.f90の表と係数を作る計算（Pythonのmpmathが必要。ビルドには不要）
     lib\vmtab.py    src\r_math.f90の定数からrt\vmath.incを作る（r_mathの表や係数を変えたときだけ必要）
@@ -911,6 +967,7 @@ DOSBoxはx87を倍精度で近似しているので、`mod`、`exp`、`sin`な�
     tests\runhw.c   DOS用EXEをLinux上の実CPUで直接動かす検証用ローダ
     tests\runpe.c   同じくWindows用EXEの検証用ローダ（runpe64.cは64ビット用）
     tests\traceback.txt  実行時エラーの表示の試験（traceback.pyで照合）
+    tests\run_browser.js  -wasmのプログラムをブラウザの中で動かす（traceback.pyのBROWSER=）
 
 64ビット版では、手続きを2回か3回翻訳します。1回目に`m_loop`が、`do`の中で使われる配列要素のうち、添字がループの変数の
 1次式で、ほかの変数と配列の場所・形がループの中で変わらないものを集めます。次からは、番地をループの入口で1度だけ計算し、

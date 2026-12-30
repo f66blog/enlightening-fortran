@@ -353,6 +353,54 @@ end program parts
 !>   check     parts_a.f90:6
 !>   step      parts_b.f90:7
 !>   parts     parts.f90:5
+!@ returned
+program returned
+  implicit none
+  integer :: n, s
+  s = deep(40)
+  call other(s)
+  n = s - 41
+  print *, s
+  print *, s / n
+contains
+  recursive integer function deep(m) result(r)
+    integer, intent(in) :: m
+    r = 1
+    if (m > 0) r = deep(m - 1) + 1
+  end function deep
+  subroutine other(k)
+    integer, intent(inout) :: k
+    k = k + deep(3) - 4
+  end subroutine other
+end program returned
+!> Runtime error: integer division by zero or overflow
+!>   returned  returned.f90:8
+!@ access . -O0 -fast
+program access
+  implicit none
+  integer :: k, s
+  integer, allocatable :: a(:)
+  allocate(a(10))
+  a = 1
+  s = deep(40)
+  call other(a)
+  k = 900000000 + s - 41
+  print *, s
+  a(k) = 2
+  print *, a(1)
+contains
+  recursive integer function deep(m) result(r)
+    integer, intent(in) :: m
+    r = 1
+    if (m > 0) r = deep(m - 1) + 1
+  end function deep
+  subroutine other(b)
+    integer, intent(inout) :: b(:)
+    b(2) = deep(3)
+  end subroutine other
+end program access
+!> Runtime error: invalid memory access
+!>   access    access.f90:11
 !@ pardiv -parallel
 program pardiv
   implicit none

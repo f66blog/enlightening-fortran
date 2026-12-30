@@ -481,6 +481,475 @@ contains
   end function erfc_scaled4
 end module enfor_erf
 
+!@! sind cosd tand asind acosd atand atan2d sinpi cospi tanpi asinpi acospi atanpi atan2pi
+! The trigonometric functions of Fortran 2023 with angles in degrees and in half turns. The multiples of 90 degrees are
+! taken away exactly, and all that follows is calculated with about 60 bits and rounded once, so that sind(30) = 0.5,
+! cosd(60) = 0.5, tand(45) = 1, sind(180) = 0. The inverse functions correct a first value with sine and cosine.
+module enfor_degrees
+  implicit none
+  private
+  public :: sind, cosd, tand, asind, acosd, atand, atan2d, &
+    sinpi, cospi, tanpi, asinpi, acospi, atanpi, atan2pi
+  public :: sind8, cosd8, tand8, asind8, acosd8, atand8, atan2d8, &
+    sinpi8, cospi8, tanpi8, asinpi8, acospi8, atanpi8, atan2pi8
+  interface sind
+    module procedure sind8, sind4
+  end interface sind
+  interface cosd
+    module procedure cosd8, cosd4
+  end interface cosd
+  interface tand
+    module procedure tand8, tand4
+  end interface tand
+  interface asind
+    module procedure asind8, asind4
+  end interface asind
+  interface acosd
+    module procedure acosd8, acosd4
+  end interface acosd
+  interface atand
+    module procedure atand8, atand4, atan2d8, atan2d4
+  end interface atand
+  interface atan2d
+    module procedure atan2d8, atan2d4
+  end interface atan2d
+  interface sinpi
+    module procedure sinpi8, sinpi4
+  end interface sinpi
+  interface cospi
+    module procedure cospi8, cospi4
+  end interface cospi
+  interface tanpi
+    module procedure tanpi8, tanpi4
+  end interface tanpi
+  interface asinpi
+    module procedure asinpi8, asinpi4
+  end interface asinpi
+  interface acospi
+    module procedure acospi8, acospi4
+  end interface acospi
+  interface atanpi
+    module procedure atanpi8, atanpi4, atan2pi8, atan2pi4
+  end interface atanpi
+  interface atan2pi
+    module procedure atan2pi8, atan2pi4
+  end interface atan2pi
+  integer(8), parameter :: UPPER = -134217728_8            ! keeps 26 bits of the fraction
+  integer, parameter :: DEGREES = 1, HALVES = 2            ! the units
+  real(8), parameter :: QUARTER(2) = [90.0d0, 0.5d0]       ! a quarter of a turn
+  ! radians of a unit and units of a radian, in two parts
+  real(8), parameter :: RAD_H(2) = [0.017453292519943295d0, 3.141592653589793d0]
+  real(8), parameter :: RAD_L(2) = [2.9486522708701687d-19, 1.2246467991473532d-16]
+  real(8), parameter :: UNIT_H(2) = [57.29577951308232d0, 0.3183098861837907d0]
+  real(8), parameter :: UNIT_L(2) = [-1.9878495670576283d-15, -1.9678676675182486d-17]
+  real(8), parameter :: LARGE = 1.6069380442589903d60      ! 2**200
+  real(8), parameter :: SIXTH_H = -0.16666666666666666d0, SIXTH_L = -9.25185853854297d-18
+  ! sin(x) = x - x**3 / 6 + x**5 * P(x**2), cos(x) = 1 - x**2 / 2 + x**4 * Q(x**2), |x| <= pi / 4; errors 2**(-74), 2**(-70)
+  real(8), parameter :: SIN_C(0:6) = [ &
+    0.008333333333333333d0, -0.0001984126984126984d0, 2.7557319223984486d-06, -2.5052108384076068d-08, &
+    1.6059043204736984d-10, -7.647013519747852d-13, 2.7937467411906347d-15]
+  real(8), parameter :: COS_C(0:6) = [ &
+    0.041666666666666664d0, -0.0013888888888888887d0, 2.4801587301584632d-05, -2.755731922139249d-07, &
+    2.0876755787492604d-09, -1.1470460319209511d-11, 4.745838412531023d-14]
+contains
+  elemental real(8) function rest(a, b, p) result(r)       ! a * b - p for p = a * b, exact
+    real(8), intent(in) :: a, b, p
+    real(8) :: ah, bh
+    ah = transfer(iand(transfer(a, 0_8), UPPER), 0.0d0)
+    bh = transfer(iand(transfer(b, 0_8), UPPER), 0.0d0)
+    r = (((ah * bh - p) + ah * (b - bh)) + (a - ah) * bh) + (a - ah) * (b - bh)
+  end function rest
+
+  elemental real(8) function tiny_product(x, h, l) result(r)         ! x * (h + l) for very small x, also subnormal
+    real(8), intent(in) :: x, h, l
+    real(8) :: y
+    y = x * LARGE
+    r = y * h
+    r = (r + (rest(y, h, r) + y * l)) / LARGE
+  end function tiny_product
+
+  ! s + sl = sin(r), c + cl = cos(r), r in units, at most an eighth of a turn
+  elemental subroutine wave(r, u, s, sl, c, cl)
+    real(8), intent(in) :: r
+    integer, intent(in) :: u
+    real(8), intent(out) :: s, sl, c, cl
+    real(8) :: h, l, z, zl, q, ql, t, tl
+    h = r * RAD_H(u)
+    l = rest(r, RAD_H(u), h) + r * RAD_L(u)
+    z = h * h
+    zl = rest(h, h, z) + 2 * h * l
+    q = z * h
+    ql = rest(z, h, q) + (zl * h + z * l)
+    t = q * SIXTH_H
+    tl = rest(q, SIXTH_H, t) + (q * SIXTH_L + ql * SIXTH_H)
+    q = q * z * (SIN_C(0) + z * (SIN_C(1) + z * (SIN_C(2) + z * (SIN_C(3) + z * (SIN_C(4) + z * (SIN_C(5) &
+      + z * SIN_C(6)))))))
+    q = q + (tl + l)
+    s = h + t
+    sl = ((h - s) + t) + q
+    q = z * z * (COS_C(0) + z * (COS_C(1) + z * (COS_C(2) + z * (COS_C(3) + z * (COS_C(4) + z * (COS_C(5) &
+      + z * COS_C(6)))))))
+    q = q - 0.5d0 * zl
+    c = 1 - 0.5d0 * z
+    cl = ((1 - c) - 0.5d0 * z) + q
+  end subroutine wave
+
+  elemental subroutine turn(x, u, s, sl, c, cl)            ! the same for every x
+    real(8), intent(in) :: x
+    integer, intent(in) :: u
+    real(8), intent(out) :: s, sl, c, cl
+    real(8) :: r, h
+    integer :: n
+    sl = 0
+    cl = 0
+    if (.not. abs(x) <= huge(x)) then
+      s = x - x
+      c = s
+      return
+    end if
+    r = mod(x, 4 * QUARTER(u))
+    n = nint(r / QUARTER(u))
+    r = r - n * QUARTER(u)
+    if (r == 0) then
+      s = sign(0.0d0, x)
+      c = 1
+    else if (abs(r) < 1.0d-100) then
+      s = tiny_product(r, RAD_H(u), RAD_L(u))
+      c = 1
+    else
+      call wave(r, u, s, sl, c, cl)
+    end if
+    n = iand(n, 3)
+    if (iand(n, 1) /= 0) then                              ! sin(r + 90) = cos(r), cos(r + 90) = -sin(r)
+      h = s
+      s = c
+      c = -h
+      h = sl
+      sl = cl
+      cl = -h
+    end if
+    if (n >= 2) then
+      s = -s
+      sl = -sl
+      c = -c
+      cl = -cl
+    end if
+    if (r == 0) then                                       ! the signs of 0 as in IEEE 754
+      if (s == 0) s = sign(0.0d0, x)
+      if (c == 0) c = 0
+    end if
+  end subroutine turn
+
+  elemental real(8) function sine(x, u) result(r)
+    real(8), intent(in) :: x
+    integer, intent(in) :: u
+    real(8) :: s, sl, c, cl
+    call turn(x, u, s, sl, c, cl)
+    r = s
+    if (sl /= 0) r = s + sl
+  end function sine
+
+  elemental real(8) function cosine(x, u) result(r)
+    real(8), intent(in) :: x
+    integer, intent(in) :: u
+    real(8) :: s, sl, c, cl
+    call turn(x, u, s, sl, c, cl)
+    r = c
+    if (cl /= 0) r = c + cl
+  end function cosine
+
+  elemental real(8) function tangent(x, u) result(r)
+    real(8), intent(in) :: x
+    integer, intent(in) :: u
+    real(8) :: s, sl, c, cl, h, p
+    call turn(x, u, s, sl, c, cl)
+    if (sl == 0 .and. cl == 0) then
+      r = s / c
+      return
+    end if
+    h = c + cl
+    cl = (c - h) + cl
+    c = h
+    h = s + sl
+    sl = (s - h) + sl
+    s = h
+    r = s / c
+    p = r * c                                              ! alone in a statement: rounded, also with FMA
+    r = r + ((sl - r * cl) - rest(r, c, p) + (s - p)) / c
+  end function tangent
+
+  ! r + rl = arc sine of x + xl in units, 0 <= x < 0.71
+  elemental subroutine arc(x, xl, u, r, rl)
+    real(8), intent(in) :: x, xl
+    integer, intent(in) :: u
+    real(8), intent(out) :: r, rl
+    real(8) :: s, sl, c, cl
+    r = asin(x) * UNIT_H(u)
+    call wave(r, u, s, sl, c, cl)
+    rl = ((x - s) + (xl - sl)) / c * UNIT_H(u)
+  end subroutine arc
+
+  ! the same for sqrt((1 - x) / 2), 1/2 <= x <= 1: half of the arc cosine of x
+  elemental subroutine half_arc(x, u, r, rl)
+    real(8), intent(in) :: x
+    integer, intent(in) :: u
+    real(8), intent(out) :: r, rl
+    real(8) :: t, h, l, p
+    t = 0.5d0 * (1 - x)
+    r = 0
+    rl = 0
+    if (t == 0) return
+    h = sqrt(t)
+    p = h * h
+    l = ((t - p) - rest(h, h, p)) / (2 * h)
+    call arc(h, l, u, r, rl)
+  end subroutine half_arc
+
+  elemental real(8) function together(a, b, bl) result(r)  ! a + (b + bl), |a| >= |b|
+    real(8), intent(in) :: a, b, bl
+    r = a + b
+    r = r + (((a - r) + b) + bl)
+  end function together
+
+  elemental real(8) function arc_sine(x, u) result(r)
+    real(8), intent(in) :: x
+    integer, intent(in) :: u
+    real(8) :: a, h, l
+    a = abs(x)
+    if (a < 1.0d-100) then
+      r = x
+      if (x /= 0) r = tiny_product(x, UNIT_H(u), UNIT_L(u))
+      return
+    else if (a <= 0.5d0) then
+      call arc(a, 0.0d0, u, h, l)
+      r = h + l
+    else if (a <= 1) then
+      call half_arc(a, u, h, l)
+      r = together(QUARTER(u), -2 * h, -2 * l)
+    else
+      r = (x - x) / (x - x)
+    end if
+    r = sign(r, x)
+  end function arc_sine
+
+  elemental real(8) function arc_cosine(x, u) result(r)
+    real(8), intent(in) :: x
+    integer, intent(in) :: u
+    real(8) :: a, h, l
+    a = abs(x)
+    if (a < 1.0d-100) then
+      r = QUARTER(u)
+    else if (a <= 0.5d0) then
+      call arc(a, 0.0d0, u, h, l)
+      if (x > 0) then
+        r = together(QUARTER(u), -h, -l)
+      else
+        r = together(QUARTER(u), h, l)
+      end if
+    else if (a <= 1) then
+      call half_arc(a, u, h, l)
+      if (x > 0) then
+        r = 2 * (h + l)
+      else
+        r = together(2 * QUARTER(u), -2 * h, -2 * l)
+      end if
+    else
+      r = (x - x) / (x - x)
+    end if
+  end function arc_cosine
+
+  elemental real(8) function arc_tangent(y, x, u) result(r)          ! of y / x, in the quadrant of the point (x, y)
+    real(8), intent(in) :: y, x
+    integer, intent(in) :: u
+    real(8) :: a, b, h, l, q, ql, s, sl, c, cl, p
+    a = abs(y)
+    b = abs(x)
+    if (a /= a .or. b /= b) then
+      r = a + b
+      return
+    end if
+    if (a > huge(a)) then                                  ! infinity
+      a = 1
+      if (b <= huge(b)) b = 0
+    end if
+    if (b > huge(b)) then
+      b = 1
+      if (abs(y) <= huge(a)) a = 0
+    end if
+    if (max(a, b) > 1.0d200) then
+      a = a / LARGE
+      b = b / LARGE
+    else if (max(a, b) < 1.0d-200) then
+      a = a * LARGE
+      b = b * LARGE
+    end if
+    h = min(a, b)
+    l = max(a, b)
+    if (h == 0) then
+      r = 0
+      if (a > b) r = QUARTER(u)
+      if (a <= b .and. sign(1.0d0, x) < 0) r = 2 * QUARTER(u)
+      r = sign(r, y)
+      return
+    end if
+    q = h / l
+    if (q < 1.0d-60) then
+      r = QUARTER(u)
+      if (a < b .and. x < 0) r = 2 * r
+      if (a < b .and. x > 0) then
+        if (abs(y) < 1.0d50 .and. abs(x) < 1.0d200 .and. abs(x) > 1.0d-200) then
+          h = abs(y) * LARGE
+          l = abs(x)
+        else if (h < 1.0d50) then
+          h = h * LARGE
+        else                                               ! the quotient is not small enough to lose digits
+          h = h / l
+          r = sign(h * UNIT_H(u), y)
+          return
+        end if
+        q = h / l
+        p = q * l
+        ql = ((h - p) - rest(q, l, p)) / l
+        p = q * UNIT_H(u)
+        r = (p + (rest(q, UNIT_H(u), p) + (q * UNIT_L(u) + ql * UNIT_H(u)))) / LARGE
+      end if
+      r = sign(r, y)
+      return
+    end if
+    p = q * l
+    ql = ((h - p) - rest(q, l, p)) / l
+    r = atan(q) * UNIT_H(u)
+    call wave(r, u, s, sl, c, cl)
+    p = q * c
+    p = (((p - s) + rest(q, c, p)) + ((q * cl + ql * c) - sl)) * c * UNIT_H(u)
+    if (a <= b) then
+      if (x > 0) then
+        r = r + p
+      else
+        r = together(2 * QUARTER(u), -r, -p)
+      end if
+    else if (x > 0) then
+      r = together(QUARTER(u), -r, -p)
+    else
+      r = together(QUARTER(u), r, p)
+    end if
+    r = sign(r, y)
+  end function arc_tangent
+
+  elemental real(8) function sind8(x)
+    real(8), intent(in) :: x
+    sind8 = sine(x, DEGREES)
+  end function sind8
+  elemental real(4) function sind4(x)
+    real(4), intent(in) :: x
+    sind4 = real(sind8(real(x, kind=8)), kind=4)
+  end function sind4
+  elemental real(8) function cosd8(x)
+    real(8), intent(in) :: x
+    cosd8 = cosine(x, DEGREES)
+  end function cosd8
+  elemental real(4) function cosd4(x)
+    real(4), intent(in) :: x
+    cosd4 = real(cosd8(real(x, kind=8)), kind=4)
+  end function cosd4
+  elemental real(8) function tand8(x)
+    real(8), intent(in) :: x
+    tand8 = tangent(x, DEGREES)
+  end function tand8
+  elemental real(4) function tand4(x)
+    real(4), intent(in) :: x
+    tand4 = real(tand8(real(x, kind=8)), kind=4)
+  end function tand4
+  elemental real(8) function asind8(x)
+    real(8), intent(in) :: x
+    asind8 = arc_sine(x, DEGREES)
+  end function asind8
+  elemental real(4) function asind4(x)
+    real(4), intent(in) :: x
+    asind4 = real(asind8(real(x, kind=8)), kind=4)
+  end function asind4
+  elemental real(8) function acosd8(x)
+    real(8), intent(in) :: x
+    acosd8 = arc_cosine(x, DEGREES)
+  end function acosd8
+  elemental real(4) function acosd4(x)
+    real(4), intent(in) :: x
+    acosd4 = real(acosd8(real(x, kind=8)), kind=4)
+  end function acosd4
+  elemental real(8) function atand8(x)
+    real(8), intent(in) :: x
+    atand8 = arc_tangent(x, 1.0d0, DEGREES)
+  end function atand8
+  elemental real(4) function atand4(x)
+    real(4), intent(in) :: x
+    atand4 = real(atand8(real(x, kind=8)), kind=4)
+  end function atand4
+  elemental real(8) function atan2d8(y, x)
+    real(8), intent(in) :: y, x
+    atan2d8 = arc_tangent(y, x, DEGREES)
+  end function atan2d8
+  elemental real(4) function atan2d4(y, x)
+    real(4), intent(in) :: y, x
+    atan2d4 = real(atan2d8(real(y, kind=8), real(x, kind=8)), kind=4)
+  end function atan2d4
+  elemental real(8) function sinpi8(x)
+    real(8), intent(in) :: x
+    sinpi8 = sine(x, HALVES)
+  end function sinpi8
+  elemental real(4) function sinpi4(x)
+    real(4), intent(in) :: x
+    sinpi4 = real(sinpi8(real(x, kind=8)), kind=4)
+  end function sinpi4
+  elemental real(8) function cospi8(x)
+    real(8), intent(in) :: x
+    cospi8 = cosine(x, HALVES)
+  end function cospi8
+  elemental real(4) function cospi4(x)
+    real(4), intent(in) :: x
+    cospi4 = real(cospi8(real(x, kind=8)), kind=4)
+  end function cospi4
+  elemental real(8) function tanpi8(x)
+    real(8), intent(in) :: x
+    tanpi8 = tangent(x, HALVES)
+  end function tanpi8
+  elemental real(4) function tanpi4(x)
+    real(4), intent(in) :: x
+    tanpi4 = real(tanpi8(real(x, kind=8)), kind=4)
+  end function tanpi4
+  elemental real(8) function asinpi8(x)
+    real(8), intent(in) :: x
+    asinpi8 = arc_sine(x, HALVES)
+  end function asinpi8
+  elemental real(4) function asinpi4(x)
+    real(4), intent(in) :: x
+    asinpi4 = real(asinpi8(real(x, kind=8)), kind=4)
+  end function asinpi4
+  elemental real(8) function acospi8(x)
+    real(8), intent(in) :: x
+    acospi8 = arc_cosine(x, HALVES)
+  end function acospi8
+  elemental real(4) function acospi4(x)
+    real(4), intent(in) :: x
+    acospi4 = real(acospi8(real(x, kind=8)), kind=4)
+  end function acospi4
+  elemental real(8) function atanpi8(x)
+    real(8), intent(in) :: x
+    atanpi8 = arc_tangent(x, 1.0d0, HALVES)
+  end function atanpi8
+  elemental real(4) function atanpi4(x)
+    real(4), intent(in) :: x
+    atanpi4 = real(atanpi8(real(x, kind=8)), kind=4)
+  end function atanpi4
+  elemental real(8) function atan2pi8(y, x)
+    real(8), intent(in) :: y, x
+    atan2pi8 = arc_tangent(y, x, HALVES)
+  end function atan2pi8
+  elemental real(4) function atan2pi4(y, x)
+    real(4), intent(in) :: y, x
+    atan2pi4 = real(atan2pi8(real(y, kind=8), real(x, kind=8)), kind=4)
+  end function atan2pi4
+end module enfor_degrees
+
 !@! gamma log_gamma
 module enfor_gamma
   implicit none
