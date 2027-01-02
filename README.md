@@ -2,7 +2,7 @@
 
 An essential, turbo-fast subset of modern Fortran. The compiler, `enfor`, is written in that subset and compiles itself.
 
-モダンFortranだけのサブセットと、そのコンパイラ`enfor`です。Fortranで書かれていて、自分自身（約7万1千行）を数秒で翻訳できます。
+モダンFortranだけのサブセットと、そのコンパイラ`enfor`です。Fortranで書かれていて、自分自身（約7万2千行）を数秒で翻訳できます。
 アセンブラもリンカもランタイムライブラリも使わず、実行ファイルを直接書き出します。
 
 **ブラウザで試せます：<https://f66blog.github.io/enlightening-fortran/>**
@@ -27,7 +27,8 @@ assembler, a linker or a runtime library. The manual is in Japanese; the comment
 | `-mac` | macOS（Appleシリコン）。署名まで自分で付けるので、Xcodeは不要 |
 | `-dos` | MS-DOS（386と387、DPMI） |
 | `-wasm` | WebAssembly。コンパイラ自身もブラウザの中で動く |
-| `-riscv32`、`-esp32p4` | OSのないRISC-V 32ビット（QEMU、マイコンESP32-P4） |
+| `-riscv32`、`-esp32p4`、`-esp32s31` | OSのないRISC-V 32ビット（QEMU、マイコンESP32-P4とESP32-S31） |
+| `-rv32linux` | Linux（RISC-V 32ビット）。浮動小数点の命令を使わない |
 
 - `do concurrent`のループは、複数のコア（`-parallel`）やGPU（`-gpu`）で計算できます
 - Fortran 2023の、度で測る三角関数（`sind`など）と半回転で測る三角関数（`sinpi`など）があります。`sind(30.0d0)`はちょうど0.5です
@@ -46,7 +47,7 @@ assembler, a linker or a runtime library. The manual is in Japanese; the comment
 添字の誤り（`-check`）、0での割り算、不正なメモリー参照、スタックあふれ、入出力の誤り、`error stop`で、止まった行と、そこまでの呼び出しを
 内側から順に示します。`do concurrent`を別のコアが計算している最中の誤りでも、それを囲む手続きと呼び出し元まで出ます。
 Windows（64、32ビット）、Linux（x86-64、AArch64、RISC-V）、macOS、WebAssembly（Node.jsとブラウザ、Webページ）で使えます。
-DOSでは、0での割り算などCPUの例外はDPMIホストに任せます。ESP32-P4では、まだ出ません。WebAssemblyで`-fast`を付けると、
+DOSでは、0での割り算などCPUの例外はDPMIホストに任せます。ESP32-P4とESP32-S31では、まだ出ません。WebAssemblyで`-fast`を付けると、
 `-check`がなければ表を入れません。ブラウザが止まった場所を教えないとき（Safari）は、いちばん内側の手続きは名前だけになります。
 
 ### GPU（`-gpu`）
@@ -74,6 +75,24 @@ DOSでは、0での割り算などCPUの例外はDPMIホストに任せます。
 
 大きな配列は、写さずにそのままGPUへ貸します（Appleシリコンは、CPUとGPUがメモリーを共有しています）。最初の1回は、カーネルの翻訳に約0.05秒かかります。
 `y = y + a * x`のように、GPUにしても速くならない計算は、自動でCPUに回します。`real(8)`の計算は、GPUではなくCPUで行います。
+
+### 電子ペーパー（ESP32-S31）
+
+4.7インチの電子ペーパー端末Metalio E-Ink4 Plusを、OSもライブラリもなしに、Fortranだけで動かせます（`samples/eink4.f90`）。
+
+- 684×1216画素、16階調。写真のような絵は`paper_gray`で直す
+- 変わった画素だけを白黒で書き換える。1文字なら約20ミリ秒
+- 指での入力、寒色と暖色を混ぜるフロントライト
+- `do concurrent`を2つのコアで計算（`-parallel`）、外部メモリー32 MB
+
+```
+enfor -esp32s31 -parallel -o draw samples/eink4.f90 samples/draw.f90
+python tools/p4run.py draw
+```
+
+本体のメモリーに読み込んで動かすだけで、フラッシュには書きません。終わったら、電源ボタンを15秒ほど押して切り、入れ直すと元のファームウェアに戻ります。
+見本は、指で描く`draw.f90`、光線追跡の`photo.f90`、16階調の`paper.f90`、速い書き換えの`fast.f90`、ライトの`light.f90`、
+階調を測る`tones.f90`と`mix.f90`です。濃さの表は1台で測った値なので、ほかの個体では少し違うかもしれません。
 
 ## 使い始める
 
@@ -168,10 +187,11 @@ end subroutine axpy
 | `src` | コンパイラ（`m_blob.f90`、`m_lib.f90`、`m_lib64.f90`は自動生成） |
 | `lib` | 実行時ライブラリ（enfor自身で翻訳する） |
 | `rt` | 起動部など、アセンブラとCで書いた小さな部分 |
-| `samples` | 見本。`corep4x.f90`、`shell.f90`などは、M5Stack CoreP4XでOSなしに動く小さなシェルの部品 |
+| `samples` | 見本。`corep4x.f90`、`shell.f90`などは、M5Stack CoreP4XでOSなしに動く小さなシェルの部品。`eink4.f90`はMetalio E-Ink4 Plusの電子ペーパー |
 | `tests` | 試験 |
 | `wasm` | ブラウザ用のページの部品。`index.html`はそこから作ったもので、公開ページそのもの |
-| `tools` | ESP32-P4への書き込みなど |
+| `png` | 拡張子を`.html`に変えると公開ページとして動く画像`enfor.png`を作る |
+| `tools` | ESP32-P4への書き込み、ESP32-P4とESP32-S31での実行、シリアルの先のLinuxでの実行（`linrun.py`）など |
 
 ## 名前
 
