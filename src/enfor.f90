@@ -2,12 +2,13 @@
 ! console programs or, with -dos, 32-bit DOS (DPMI) programs
 program enfor
   use, intrinsic :: iso_fortran_env, only: compiler_options
-  use m_lex, only: scan_file, scan_end, scan_library, for_dos, for_linux, for_app, for_wasm, for_x64, for_gpu, for_parallel, &
+  use m_lex, only: scan_file, scan_end, scan_library, for_dos, for_linux, for_app, for_one, for_wasm, for_x64, for_gpu, &
+    for_parallel, &
     for_mac, &
     source_lines
   use m_dll, only: for_arm, for_riscv, add_dll
   use m_emit, only: emit_init, write_exe, stack_bytes, target_dos, target_linux, target_wasm, target_arm, target_riscv, &
-    target_bare, target_p4, target_app, target_mac, &
+    target_bare, target_p4, target_s31, target_lin32, target_app, target_mac, &
     library, write_library, traceback, &
     use_x64, ncode, ndata, nbss, file_bytes
   use m_wasm, only: with_names, tracing
@@ -31,8 +32,10 @@ program enfor
   bits32 = .false.
   notraceback = .false.
   target_wasm = index(' ' // compiler_options() // ' ', ' -wasm ') > 0     ! the compiler itself runs there
-  target_p4 = index(' ' // compiler_options() // ' ', ' -esp32p4 ') > 0
-  target_bare = target_p4 .or. index(' ' // compiler_options() // ' ', ' -riscv32 ') > 0
+  target_s31 = index(' ' // compiler_options() // ' ', ' -esp32s31 ') > 0
+  target_p4 = target_s31 .or. index(' ' // compiler_options() // ' ', ' -esp32p4 ') > 0
+  target_lin32 = index(' ' // compiler_options() // ' ', ' -rv32linux ') > 0
+  target_bare = target_p4 .or. target_lin32 .or. index(' ' // compiler_options() // ' ', ' -riscv32 ') > 0
   if (target_bare) target_wasm = .true.
   target_riscv = index(' ' // compiler_options() // ' ', ' -riscv64 ') > 0
   target_mac = index(' ' // compiler_options() // ' ', ' -mac ') > 0
@@ -41,11 +44,13 @@ program enfor
   i = 1
   do while (i <= command_argument_count())
     call get_command_argument(i, arg)
-    if (any(arg == [character(len=9) :: '-dos', '-linux', '-wasm', '-arm64', '-riscv32', '-riscv64', '-esp32p4', &
-                                      '-64', '-win', '-32', '-mac'])) then
+    if (any(arg == [character(len=10) :: '-dos', '-linux', '-wasm', '-arm64', '-riscv32', '-riscv64', '-esp32p4', '-esp32s31', &
+                                      '-64', '-win', '-32', '-mac', '-rv32linux'])) then
       target_riscv = .false.
       target_bare = .false.
       target_p4 = .false.
+      target_s31 = .false.
+      target_lin32 = .false.
       target_mac = .false.
     end if
     select case (arg)
@@ -70,8 +75,11 @@ program enfor
       target_arm = .false.
       target_dos = .false.
       bits32 = .false.
-    case ('-riscv32', '-esp32p4', '-app')  ! without an operating system: QEMU, a microcontroller, a program for its shell
-      target_p4 = arg /= '-riscv32'
+    case ('-riscv32', '-esp32p4', '-esp32s31', '-rv32linux', '-app')
+      ! without an operating system: QEMU, a microcontroller, a program for its shell
+      target_lin32 = arg == '-rv32linux'         ! with an operating system: Linux
+      target_p4 = arg /= '-riscv32' .and. .not. target_lin32
+      target_s31 = arg == '-esp32s31'
       target_app = arg == '-app'
       target_linux = .true.
       target_wasm = .true.
@@ -174,12 +182,12 @@ program enfor
     write(*,'(a)') 'enfor: -parallel is only possible for 64-bit programs'
     stop 2, quiet=.true.
   end if
-  if (opt_parallel .and. target_bare .and. .not. target_app) then
-    write(*,'(a)') 'enfor: without an operating system -parallel is only possible with -app'
+  if (opt_parallel .and. target_bare .and. .not. (target_app .or. target_s31)) then
+    write(*,'(a)') 'enfor: with 32 bits or without an operating system -parallel is only possible with -app and -esp32s31'
     stop 2, quiet=.true.
   end if
   if (target_bare .and. (avx2 .or. opt_gpu)) then
-    write(*,'(a)') 'enfor: -avx2 and -gpu are not possible with -riscv32, -esp32p4 and -app'
+    write(*,'(a)') 'enfor: -avx2 and -gpu are not possible with -riscv32, -rv32linux, -esp32p4, -esp32s31, -app'
     stop 2, quiet=.true.
   end if
   if (target_wasm .and. .not. target_bare .and. (avx2 .or. opt_parallel)) then
@@ -202,6 +210,8 @@ program enfor
   if (target_wasm) option_text = '-wasm'
   if (target_bare) option_text = '-riscv32'
   if (target_p4) option_text = '-esp32p4'
+  if (target_s31) option_text = '-esp32s31'
+  if (target_lin32) option_text = '-rv32linux'
   if (target_arm) option_text = '-arm64'
   if (target_riscv) option_text = '-riscv64'
   if (target_mac) option_text = '-mac'
@@ -239,7 +249,8 @@ program enfor
   call scan_end()
   for_dos = target_dos
   for_linux = target_linux
-  for_app = target_app
+  for_app = target_app .or. target_s31     ! two threads with memory of 32 bits; for_one: without a system
+  for_one = target_s31
   for_wasm = target_wasm
   for_mac = target_mac
   for_arm = target_arm .and. .not. target_riscv
@@ -303,7 +314,8 @@ contains
 
   subroutine usage()
     write(*,'(a)') 'enfor 1.2.0 (Enlightening Fortran)'
-    write(*,'(3a)') 'usage: enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4 | -wasm] [-o out.exe]', &
+    write(*,'(4a)') 'usage: enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4', &
+      ' | -esp32s31 | -rv32linux | -wasm] [-o out.exe]', &
       ' [-check] [-O0 | -avx2] [-fast] [-gpu]', &
       ' [-parallel] [-stack kbytes] [-notraceback] [-v] file.f90 ... or @list [name.dll | name.so | name.dylib ...]'
     stop 2, quiet=.true.

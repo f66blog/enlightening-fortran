@@ -6,8 +6,20 @@
    20 MHz needs no measuring of delays; so it begins with that, then it looks for delays with 200 MHz, 100 and 50, and takes
    the first speed that works. Only for revision 3.1 and later of the chip.
    No functions of the ROM: those for the controller and the caches go through tables in RAM which are not there after a
-   download. What they do to the registers is done here. */
+   download. What they do to the registers is done here.
+   With -DS31 for the ESP32-S31: 16 or 32 MB, 8 data lines, at 50000000h. The controller is the same one at other addresses; other
+   are the voltage, the MPLL, the first cache (there is no second one) and the attributes of the memory. */
 #define PSRAM PSRAM_START
+#ifdef S31
+#define ANALOG 0x2010F800u
+#define MODEM_LP 0x2010F000u
+#define MODEM 0x20109C00u
+#define EFUSE 0x20715000u
+#define PINS 0x20584000u
+#define MSPI 0x20502000u                        /* for the cache */
+#define MSPI3 0x20503000u                       /* for single transactions */
+#define CACHE 0x2C000000u
+#else
 #define PMU 0x50115000u
 #define LP_CLOCK 0x50111000u
 #define LP_PERI 0x50120000u
@@ -19,6 +31,7 @@
 #define MSPI3 0x5008F000u                       /* for single transactions */
 
 #define CACHE 0x3FF10000u
+#endif
 
 #ifdef TRACE                                    /* sh bare32.sh with T=-DTRACE: what happens step by step */
 #define STEP(text, value) (put_text(0, text " "), put_hex(0, value), put_text(0, "\n"))
@@ -34,6 +47,49 @@ static void wait_us(u32 n) {
     while (ticks() - t < n * 16) ;
 }
 
+#ifdef S31
+/* a register of the MPLL (0Bh), by the internal I2C of the analog part; that belongs to the radio, whose clocks are off */
+static int analog(u32 reg, u32 mask, u32 bits) {
+    u32 at = W32(ANALOG + 0x20) & 1 << 16 ? ANALOG : ANALOG + 4, k, v;
+    W32(ANALOG + 0x1C) = ~(1u << 14) & 0xFFFFFF;
+    for (k = 0; W32(at) >> 25 & 1; k++) if (k > 100000) return 0;
+    W32(at) = 0x0B | reg << 8;
+    for (k = 0; W32(at) >> 25 & 1; k++) if (k > 100000) return 0;
+    v = (W32(at) >> 16 & 255 & ~mask) | bits;
+    W32(at) = 0x0B | reg << 8 | 1 << 24 | v << 16;
+    for (k = 0; W32(at) >> 25 & 1; k++) if (k > 100000) return 0;
+    return 1;
+}
+static int start_mpll(void) {                   /* 400 MHz = 40 MHz * 2 * (19 + 1) / (1 + 1) */
+    u32 k;
+    change(HP_CLOCK + 0x40, 0, 1);              /* clocks of the radio: the crystal */
+    change(HP_CLOCK + 0x1E0, 1 << 1, 5);
+    change(HP_CLOCK + 0x1E0, 1 << 3, 1 << 5);
+    change(MODEM + 0x0C, 15u << 28, 4u << 28);  /* on in the active state, that has the code 2 */
+    change(MODEM_LP + 0x20, 0xFFu << 24, 0x44u << 24);
+    change(PMU + 0x14, 3u << 30, 2u << 30);
+    W32(PMU + 0x104) = 1u << 31;
+    W32(PMU + 0xF8) = 1 << 28;
+    change(MODEM_LP + 0x18, 0, 1 << 2);
+    wait_us(20);
+    change(PMU + 0xF4, 0, 1 << 22);
+    change(PMU + 0xF4, 0, 1 << 30 | 1 << 26);
+    change(ALIVE, 0, 1u << 31);
+    change(PMU + 0x1C, 0, 1 << 30 | 1 << 26);
+    if (!analog(1, 3, 3)) return 0;
+    analog(1, 1 << 2, 1 << 2);
+    change(LP_CLOCK + 0x54, 31 << 3, 9 << 3);
+    analog(3, 3 << 4, 3 << 4);
+    analog(1, 1 << 2, 0);
+    change(HP_CLOCK + 0x174, 1 << 9, 0);
+    change(LP_CLOCK + 0x54, 255, 19 << 3 | 1);
+    for (k = 0; k < 500 && !(W32(HP_CLOCK + 0x174) & 1 << 8); k++) wait_us(20);
+    change(HP_CLOCK + 0x174, 0, 1 << 9);
+    change(MODEM_LP + 0x18, 1 << 2, 0);
+    wait_us(10);
+    return k < 500;
+}
+#else
 /* a register of the MPLL (63h), the CPLL (67h), the regulators (6Dh) or their reference (6Ah), by the internal I2C of the analog part */
 static int analog_of(u32 pll, u32 reg, u32 mask, u32 bits) {
     u32 k, v;
@@ -80,6 +136,7 @@ static int start_mpll(void) {                   /* 400 MHz; first 500 MHz, as in
     change(LP_PERI, 1 << 27, 0);
     return 1;
 }
+#endif
 
 /* one transaction, 8 lines and both edges of the clock. bits > 0: they are written, < 0: read, this gives the first 32.
    (Not more than 5 arguments: a5 must keep its value in calls, see bare32.sh, and the compiler does not know that here) */
@@ -110,6 +167,42 @@ static u32 transact(u32 command, u32 address, u32 dummy, u32 out, int bits) {
     change(MSPI3 + 0x34, 3, 2);
     return in_bits < 32 ? v & ((1u << in_bits) - 1) : v;
 }
+#ifdef S31
+/* the cache for data. what: 1: it forgets this area, 4: it writes what has changed, 8: both */
+static void sync(u32 what, u32 from, u32 bytes) {
+    W32(CACHE + 0xA0) = 16;
+    W32(CACHE + 0xA4) = from;
+    W32(CACHE + 0xA8) = bytes;
+    change(CACHE + 0x9C, 15 << 5, 0);
+    change(CACHE + 0x9C, 0, what);
+    wait_bits(CACHE + 0x9C, 16, 16);
+}
+/* the processor's own table of what is allowed: the program in ROM forbids writing there. The first entry that fits counts */
+#define ENTRIES(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15)
+static void allow_writing(void) {
+    u32 kind[16], end[16], k, from = 0, size, found;
+#define X(n) kind[n] = CSRR(0xBC0 + n); end[n] = CSRR(0xBD0 + n);
+    ENTRIES(X)
+#undef X
+    for (k = 0; k < 16; from = end[k++]) {
+        if (kind[k]) { STEP("attributes", kind[k]); STEP("       of", end[k]); }
+        if (!(kind[k] & 1)) continue;
+        size = end[k] ^ (end[k] + 1);           /* the ones at the end and the zero before */
+        found = kind[k] >> 30 == 3 ? (end[k] & ~size) <= PSRAM / 4 && (end[k] | size) >= PSRAM / 4
+              : kind[k] >> 30 == 1 && from <= PSRAM / 4 && end[k] > PSRAM / 4;
+        if (!found) continue;
+#define X(n) if (k == n) { CSRW(0xBC0 + n, (kind[n] & ~(15u << 24)) | 0x1C); found = CSRR(0xBC0 + n); }
+        ENTRIES(X)
+#undef X
+        STEP("it is now", found);
+        if ((found & 0x1C) == 0x1C) return;
+        break;
+    }
+    CSRW(0xBC2, 0);
+    CSRW(0xBD2, (PSRAM | (0x4000000 / 2 - 1)) >> 2);
+    CSRW(0xBC2, 3u << 30 | 0x1C | 1);
+}
+#else
 /* the caches forget what they have; which: 13h the first ones, 20h the second; bytes = 0: everything */
 static void forget(u32 which, u32 from, u32 bytes) {
     W32(CACHE + 0xA0) = from;
@@ -119,6 +212,7 @@ static void forget(u32 which, u32 from, u32 bytes) {
     change(CACHE + 0x98, 0, 1);
     wait_bits(CACHE + 0x98, 16, 16);
 }
+#endif
 
 /* bus clock = 400 MHz / n */
 static void set_clock(u32 n) {
@@ -129,12 +223,22 @@ static void set_clock(u32 n) {
 /* the moment when the data are taken: phase of the two strobes; delays from -15 (data later) to 15 (strobes later) */
 static void set_delay(u32 phase, int delay) {
     u32 data = delay < 0 ? -delay : 0, strobe = delay > 0 ? delay : 0, k;
+#ifdef S31
+    for (k = 0x1C; k < 0x3C; k += 4) change(PINS + k, 15 << 4, data << 4);
+    change(PINS + 0x3C, 15 << 18 | 15 << 7 | 3 << 1, strobe << 18 | strobe << 7 | phase << 1);
+#else
     for (k = 0x1C; k <= 0x68; k += 4) {
         if (k == 0x3C || k == 0x68) change(PINS + k, 15 << 17 | 15 << 7 | 3 << 1, strobe << 17 | strobe << 7 | phase << 1);
         else change(PINS + k, 15 << 4, data << 4);
     }
+#endif
 }
 static u32 pattern(u32 k) { u32 v = (k + 1) * 0x9E3779B1u; return k & 1 ? ~(v >> 7 | v << 25) : v ^ v >> 15; }
+#ifdef S31
+#define HEX 0u                                  /* 1: 16 data lines */
+#else
+#define HEX 1u
+#endif
 #define SAMPLE 0x80                             /* 128 bytes at this address */
 static void write_sample(void) {
     u32 i, k;
@@ -193,6 +297,34 @@ static u32 wrong(u32 size, u32 seed) {
 
 /* the size, 0 if it does not work; why: a number for the message */
 static u32 start_psram(u32 *why) {
+#ifdef S31
+    u32 k, v, n, m0, m4, m8, size, dref, mul;
+    /* 1.8 V for the memory and the MPLL */
+    v = W32(EFUSE + 0x78);
+    dref = v >> 10 & 15;
+    mul = v >> 14 & 7;
+    if (!dref || !mul) { dref = 6; mul = 5; }   /* (1.0 + 0.1 * dref) / 2 * (4 + mul) / 4 */
+    change(PMU + 0x218, 0, 1 << 2);
+    change(PMU + 0x218, 0x7F << 3 | 1, dref << 6 | mul << 3);
+    change(PMU + 0x218, 0, 1 << 1);
+    change(PMU + 0x1E8, 0, 1u << 31);
+    change(PMU + 0x218, 1 << 2, 0);
+    wait_us(5000);
+    *why = 1;
+    STEP("voltage", W32(PMU + 0x218));
+    if (!start_mpll()) return 0;
+    STEP("mpll", W32(HP_CLOCK + 0x174));
+    /* clocks and pins of the controller */
+    change(HP_CLOCK + 0x68, 0, 1 << 7 | 1);
+    change(HP_CLOCK + 0x68, 0, 3 << 1);
+    change(HP_CLOCK + 0x68, 3 << 1, 0);
+    change(HP_CLOCK + 0x68, 3 << 5, 1 << 5);
+    change(HP_CLOCK + 0x68, 0xFF << 9, 1 << 8);
+    for (k = 0x1C; k <= 0x44; k += 4)
+        if (k == 0x3C) change(PINS + k, 7 << 15, 2 << 15);
+        else change(PINS + k, 7 << 12, 2 << 12);
+    change(PINS + 0x3C, 0, 1);
+#else
     static const unsigned char drive[] = { 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C,
                                            0x60, 0x64, 0x3C, 0x68, 0x40, 0x44 };
     u32 revision, dref, mul, k, v, n, m0, m4, m8, size;
@@ -241,6 +373,7 @@ static u32 start_psram(u32 *why) {
     }
     change(PINS + 0x3C, 0, 1);
     change(PINS + 0x68, 0, 1);
+#endif
     /* distances between select, commands and data; pages with 2 KB; no error correction */
     change(MSPI + 0x1A0, 0xFE010FFF, 0x8400018F);
     change(MSPI + 0x174, 7 << 18, 3 << 18);
@@ -250,7 +383,11 @@ static u32 start_psram(u32 *why) {
     change(MSPI + 0x190, 0, 1 << 5);
     change(MSPI + 0x180, 0, 1 << 5);
     /* registers of the memory: latencies, linear bursts, 16 data lines */
+#ifdef S31
+    STEP("clocks", W32(HP_CLOCK + 0x68));
+#else
     STEP("pins, clocks", W32(HP_CLOCK + 0x30));
+#endif
     m0 = transact(0x4040, 0, 12, 0, -16);
     m4 = transact(0x4040, 4, 12, 0, -16);
     STEP("MR0, MR1", m0);
@@ -259,7 +396,7 @@ static u32 start_psram(u32 *why) {
     transact(0xC0C0, 0, 0, (m0 & 0xFFC0) | 1 << 5 | 4 << 2, 16);
     transact(0xC0C0, 4, 0, (m4 & 0xFF1F) | 1 << 5, 16);
     m8 = transact(0x4040, 8, 12, 0, -8);
-    transact(0xC0C0, 8, 0, (m8 & 0xB0) | 1 << 6 | 1 << 3 | 3, 16);
+    transact(0xC0C0, 8, 0, (m8 & 0xB0) | HEX << 6 | 1 << 3 | 3, 16);
     transact(0x8080, 0, 12, 0x5A6B7C8D, 32);
     v = transact(0x0000, 0, 26, 0, -32);
     *why = v;
@@ -273,18 +410,33 @@ static u32 start_psram(u32 *why) {
     W32(MSPI + 0x40) = (W32(MSPI + 0x40) & ~0x0FFFCFF9) | 0x02F7C679;
     W32(MSPI + 0x4C) = (W32(MSPI + 0x4C) & ~0xF000FFFF) | 0xF0008080;
     W32(MSPI + 0x48) = (W32(MSPI + 0x48) & ~0xF000FFFF) | 0xF0000000;
-    change(MSPI + 0x44, 0, 0x0CBC0000);
+    change(MSPI + 0x44, 3 << 26, HEX << 27 | HEX << 26 | 0xBC0000);
     change(MSPI + 0xD8, 0xC, 2);
     change(MSPI + 0xD8, 0, 1);
     change(MSPI + 0x3C, 1u << 31, 1);
     change(MSPI + 0x0C, 0, 1 << 26);
     change(MSPI + 0x0C, 0, 1 << 25);
+#ifndef S31
     change(HP_CLOCK + 0x30, 0xFF << 16, 0);
+#endif
     for (k = 0; k < size << 4; k++) {           /* pages with 64 KB */
         W32(MSPI + 0x380) = k;
         W32(MSPI + 0x37C) = k | 3 << 10;
     }
     size <<= 20;
+#ifdef S31
+    STEP("size in MB", size >> 20);
+    change(HP_CLOCK + 0x38, 0, 1 << 1 | 1 << 4 | 1 << 7 | 1 << 10);         /* the cache: clocks, not closed, empty */
+    change(CACHE + 0x30, 1 << 16, 0);
+    change(CACHE + 0x04, 15, 0);
+    allow_writing();
+    sync(1, PSRAM, size);
+    STEP("cache is ready, late", g->late);
+    g->late = 0;
+    W32(PSRAM) = size;                          /* an error is possible here, see trap_c */
+    STEP("cache is on, first word", W32(PSRAM));
+    if (g->late) { *why = 2; return 0; }
+#else
     /* the second cache: 128 KB of the internal memory that this program does not use, lines with 64 bytes */
     STEP("size in MB, cache", size >> 20);
     change(0x5008C03C, 1u << 31, 0);
@@ -296,6 +448,7 @@ static u32 start_psram(u32 *why) {
     STEP("cache is on, first word", W32(PSRAM));
     STEP("processor clocks", W32(HP_CLOCK + 0x04));
     STEP("bus clocks", W32(HP_CLOCK + 0x08));
+#endif
     write_sample();
     for (n = 2; ; n = n == 2 ? 4 : n == 4 ? 8 : 20) {
         STEP("clock in MHz", 400 / n);
@@ -306,8 +459,12 @@ static u32 start_psram(u32 *why) {
         change(MSPI3 + 0xD4, 0, 2);
         k = 0;
         for (v = 1; v < 4 && !k; v++) k = wrong(size, v * 0x5A5A5A5Bu);
+#ifdef S31
+        sync(1, PSRAM, size);
+#else
         forget(0x13, PSRAM, 0x4000000);
         forget(0x20, 0, 0);
+#endif
         if (!k) break;
         STEP("error at", k);
         *why = k;
@@ -328,6 +485,7 @@ static u32 start_psram(u32 *why) {
     return size;
 }
 
+#ifndef S31
 /* ---- the clock of the processor: 400 MHz. After the power has come it runs with 40 MHz, too slow for the external memory;
    later the settings stay, also over a reset. The order is that of ESP-IDF: rtc_clk_init. First the voltage: about 1.25 V
    from the converter on the board in place of the regulator in the chip */
@@ -416,3 +574,4 @@ static int read_flash(u32 from, u32 to, u32 n) {
     }
     return 1;
 }
+#endif

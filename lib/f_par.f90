@@ -131,6 +131,8 @@ module enfor_parallel
   integer, parameter :: ROOM_OF_APP = 2097152, STACK_BYTES = 131072, CLOSED = 1000, TURNS = 1500
   integer, parameter :: APP_PARK = 12, APP_WAKE = 13, APP_THREAD = 14
   integer(c_int), target :: inside = -CLOSED, news = 0, asleep = 0, waits = 0, second_words = 0
+  integer, parameter :: STACK_ONE = 65536                  ! ESP32-S31: without a system; the second core only looks for work
+  integer :: stack_low = 0
   integer(c_int), allocatable, target :: second(:)         ! 1024 bytes for the registers, its stack
   procedure(add_i), pointer :: add => null()
   procedure(run_there_i), pointer :: run_there => null()
@@ -156,7 +158,10 @@ contains
     procedure(run_i), pointer :: run
     procedure(room_i), pointer :: room
     nullify(run)
-    if ($APP) then
+    if ($ONE) then
+      if (stack_low == 0) stack_low = int(os_syscall(1016_wp, 0_wp, 0_wp, 0_wp, 0_wp, 0_wp, 0_wp))
+      most = min(int(number_of(c_loc(loop))) - stack_low - 8192, 45056)
+    else if ($APP) then
       most = min(iand(int(number_of(c_loc(loop))), ROOM_OF_APP - 1) - (ROOM_OF_APP - STACK_BYTES) - 32768, 65536)
     else
       call c_f_procpointer(code_of(code_at + 32), room)
@@ -254,6 +259,7 @@ contains
     if ($APP) then
       r = add(inside, CLOSED)              ! 0 or more: the loop is open
       r = add(news, 1)
+      if ($ONE) return
       if (now(asleep) /= 0) call ask(now(first_words()), APP_WAKE)
     else if ($LINUX) then
       call give(work, helpers)
@@ -265,6 +271,7 @@ contains
   subroutine wait_for_all()
     integer(c_int) :: r
     integer :: k
+    integer(wp) :: error
     if ($APP) then
       if (add(inside, -CLOSED) == 0) return
       k = 0
@@ -272,6 +279,10 @@ contains
         k = k + 1
         if (k < TURNS) cycle
         k = 0
+        if ($ONE) then                     ! does not come back if there was an error
+          error = os_syscall(1015_wp, 0_wp, 0_wp, 0_wp, 0_wp, 0_wp, 0_wp)
+          cycle
+        end if
         r = add(waits, 1)
         if (now(inside) /= -CLOSED) call ask(now(first_words()), APP_PARK)
         r = add(waits, -1)
@@ -336,6 +347,17 @@ contains
     integer :: ios, at
     call c_f_procpointer(code_of(code_at + 64), add)
     nthread = 1
+    if ($ONE) then
+      allocate(second(STACK_ONE / 4), stat=ios)
+      if (ios /= 0) return
+      if (os_syscall(1014_wp, int(function_at(c_funloc(worker)), kind=wp), number_of(c_loc(second)), &
+                     int(STACK_ONE, kind=wp), 0_wp, 0_wp, 0_wp) == 1) then
+        nthread = 2
+      else
+        deallocate(second)
+      end if
+      return
+    end if
     allocate(second(256 + STACK_BYTES / 4 + 4), stat=ios)
     if (ios /= 0) return
     second(1:80) = 0
@@ -359,8 +381,10 @@ contains
 
   subroutine worker() bind(c)              ! the second thread; it never ends
     integer :: seen, k, r
-    do while (now(second_words) == 0)
-    end do
+    if (.not. $ONE) then
+      do while (now(second_words) == 0)
+      end do
+    end if
     seen = 0
     do
       k = 0
@@ -368,6 +392,7 @@ contains
         k = k + 1
         if (k < TURNS) cycle
         k = 0
+        if ($ONE) cycle
         r = add(asleep, 1)
         if (now(news) == seen) call ask(now(second_words), APP_PARK)
         r = add(asleep, -1)

@@ -35,7 +35,8 @@ module m_lex
   integer, parameter, public :: MAXLIB = 40
   integer, public :: source_lines = 0      ! of all files, without the library
   integer, public :: nlib = 0, lib_token(MAXLIB) = 0
-  logical, public :: in_library = .false., for_dos = .false., for_linux = .false., for_app = .false., for_wasm = .false., &
+  logical, public :: in_library = .false., for_dos = .false., for_linux = .false., for_app = .false., for_one = .false., &
+    for_wasm = .false., &
     for_x64 = .false., for_mac = .false., &
     for_gpu = .false., for_parallel = .false.
   integer :: text_at = 0                   ! last line of source_text that was read
@@ -567,6 +568,7 @@ contains
     ln = source_text(text_at)
     call replace(ln, '$DOS', merge('.true. ', '.false.', for_dos))
     call replace(ln, '$APP', merge('.true. ', '.false.', for_app))
+    call replace(ln, '$ONE', merge('.true. ', '.false.', for_one))
     call replace(ln, '$LINUX', merge('.true. ', '.false.', for_linux))
     call replace(ln, '$IX', merge('8', '4', for_x64))      ! kind of numbers that count the elements of large arrays
     if (ln(1:1) /= '!') then

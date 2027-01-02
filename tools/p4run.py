@@ -1,4 +1,5 @@
-# Loads a program made with "enfor -esp32p4" into the internal memory of an ESP32-P4 and starts it. Nothing is written to the
+# Loads a program made with "enfor -esp32p4" into the internal memory of an ESP32-P4 and starts it, or one made with
+# "enfor -esp32s31" into that of an ESP32-S31 (esptool 5.4 or newer). Nothing is written to the
 # flash memory: after a reset the board does what it did before.
 #
 #   pip install esptool
@@ -14,6 +15,10 @@ import atexit, struct, sys, threading, time
 keys = threading.Event()                      # the program wants every key
 
 
+def is_s31(parts):
+    return all(0x2F010000 <= a < a + len(d) <= 0x2F069000 for a, d in parts)
+
+
 def segments(data):                            # the parts of the ELF file: address, bytes
     if data[:5] != b'\x7fELF\x01' or struct.unpack_from('<H', data, 18)[0] != 243:
         sys.exit('this is not a program for RISC-V with 32 bits (option -esp32p4)')
@@ -24,8 +29,8 @@ def segments(data):                            # the parts of the ELF file: addr
         kind, place, address, _, size = struct.unpack_from('<5I', data, table + 32 * k)
         if kind == 1 and size:
             parts.append((address, data[place:place + size]))
-    if not all(0x4FF40000 <= a < 0x4FFA0000 or 0x48000000 <= a < 0x4A000000 for a, _ in parts):
-        sys.exit('this program is for another computer (use the option -esp32p4)')
+    if not is_s31(parts) and not all(0x4FF40000 <= a < 0x4FFA0000 or 0x48000000 <= a < 0x4A000000 for a, _ in parts):
+        sys.exit('this program is for another computer (use the option -esp32p4 or -esp32s31)')
     return entry, parts
 
 
@@ -186,13 +191,14 @@ def main():
     except ImportError:
         sys.exit('esptool 5 is missing: pip install esptool')
     esp = detect_chip(find_port())
-    if esp.CHIP_NAME != 'ESP32-P4':
-        sys.exit('this is an ' + esp.CHIP_NAME)
+    chip = 'ESP32-S31' if is_s31(parts) else 'ESP32-P4'
+    if esp.CHIP_NAME != chip:
+        sys.exit('this is an ' + esp.CHIP_NAME + ', but the program is for the ' + chip)
     print(esp.get_chip_description(), '-', sum(len(d) for _, d in parts), 'bytes', flush=True)
-    load(esp, entry, [p for p in parts if p[0] >= 0x4FF40000])
+    load(esp, entry, [p for p in parts if is_s31([p]) or p[0] >= 0x4FF40000])
     port = esp._port
     port.timeout = 0.05
-    send_late(port, [p for p in parts if p[0] < 0x4FF40000], sys.stdout.buffer)
+    send_late(port, [p for p in parts if not is_s31([p]) and p[0] < 0x4FF40000], sys.stdout.buffer)
     talk(port)
 
 

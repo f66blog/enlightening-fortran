@@ -14,7 +14,7 @@
 # The part for the external memory lies behind it; the program fetches it itself, see read_flash in rt/psram.c.
 import hashlib, os, re, struct, subprocess, sys, tempfile, time
 
-from p4run import segments
+from p4run import is_s31, segments
 
 START = 0x2000                                 # where the ROM of the ESP32-P4 looks
 FLASH_AT = 12                                  # distance from the entry to flash_at in rt/bare32.s
@@ -100,7 +100,10 @@ def main():
     only = words[0] == '-image'
     name = words[1] if only else words[0]
     with open(name, 'rb') as f:
-        first, late_at, late = image(*segments(f.read()))
+        entry, parts = segments(f.read())
+    if is_s31(parts):
+        sys.exit('this program is for the ESP32-S31; it cannot be written into the flash memory yet, use p4run.py')
+    first, late_at, late = image(entry, parts)
     if only:
         with open(name + '-2000.bin', 'wb') as f:
             f.write(first)

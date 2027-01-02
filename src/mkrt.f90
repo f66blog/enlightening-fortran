@@ -22,6 +22,8 @@ program mkrt
   call one('../rt/riscv64.bin', 'r64')
   call one('../rt/bare32.bin', 'r32')
   call one('../rt/bare32p4.bin', 'p32')
+  call one('../rt/bare32s31.bin', 's32')
+  call one('../rt/lin32.bin', 'l32')
   call one('../rt/rtq64.bin', 'rtq')
   call one('../rt/rtp64.bin', 'rtp')
   call one('../rt/vm16.bin', 'vm16')

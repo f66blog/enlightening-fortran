@@ -20,6 +20,7 @@ module m_riscv32
   implicit none
   private
   public :: riscv32_module
+  logical, public :: soft = .false.            ! no registers for real(4): they are in memory, see soft_real
 
   integer, parameter :: RG(0:15) = [9, 18, 19, 20, 2, 8, 21, 22, 23, 24, 25, 26, 27, 16, 17, 31]
   integer, parameter :: ZR = 0, RA = 1, SP = 2, GP = 3, RAXH = 15
@@ -37,6 +38,8 @@ module m_riscv32
     H_CMP = 8, H_MIN = 9, H_MAX = 10, H_FROM_INT = 11, H_FROM_LONG = 12, H_FROM_SINGLE = 13, H_TO_SINGLE = 14, &
     H_LONG_SINGLE = 15, H_TO_LONG = 16, H_TO_INT = 17, H_SINGLE_LONG = 18, H_SHL = 19, H_SHR = 20, H_SAR = 21, &
     H_LDIV = 22, H_LUDIV = 23, H_HIGHEST = 24, H_LOWEST = 25
+
+  integer, parameter :: AT_SINGLE = 256, AT_ARGS = 384     ! places at gp, see struct state in rt/lin32.c
 
   integer, allocatable :: ob(:)                ! the code
   integer :: nob = 0, code_at = 0, helpers = 0
@@ -102,26 +105,40 @@ contains
     here = code_at + 4 * nob + gap
   end function here
 
-  subroutine r_type(major, f3, f7, d, a, b)
+  recursive subroutine r_type(major, f3, f7, d, a, b)
     integer, intent(in) :: major, f3, f7, d, a, b
     integer :: p, q
+    if (soft .and. major == OPF) then
+      call soft_real(f3, f7, d, a, b)
+      return
+    end if
     p = a
     q = b
     if (major == OP) call fuse(d, p, q)
     call w(ior(major + ishft(d, 7) + ishft(f3, 12) + ishft(p, 15) + ishft(q, 20), ishft(f7, 25)))
   end subroutine r_type
 
-  subroutine i_type(major, f3, d, a, v)
+  recursive subroutine i_type(major, f3, d, a, v)
     integer, intent(in) :: major, f3, d, a, v
     integer :: p, q
+    if (soft .and. major == LOADF) then        ! ra is free: a function saves it at its start
+      call i_type(LOAD, 2, RA, a, v)
+      call s_type(STORE, 2, RA, GP, AT_SINGLE + 4 * d)
+      return
+    end if
     p = a
     q = -1
     if (major == OPI .or. major == LOAD) call fuse(d, p, q)
     call w(ior(major + ishft(d, 7) + ishft(f3, 12) + ishft(p, 15), ishft(iand(v, 4095), 20)))
   end subroutine i_type
 
-  subroutine s_type(major, f3, s, a, v)
+  recursive subroutine s_type(major, f3, s, a, v)
     integer, intent(in) :: major, f3, s, a, v
+    if (soft .and. major == STOREF) then
+      call i_type(LOAD, 2, RA, GP, AT_SINGLE + 4 * s)
+      call s_type(STORE, 2, RA, a, v)
+      return
+    end if
     call w(ior(major + ishft(iand(v, 31), 7) + ishft(f3, 12) + ishft(a, 15) + ishft(s, 20), ishft(iand(ishft(v, -5), 127), 25)))
   end subroutine s_type
 
@@ -129,6 +146,63 @@ contains
     integer, intent(in) :: major, d, v
     call w(ior(major + ishft(d, 7), ishft(iand(v, 1048575), 12)))
   end subroutine u_type
+
+  ! an instruction for real(4) without such registers: they are at gp + AT_SINGLE, and rt/lin32.c calculates
+  recursive subroutine soft_real(f3, f7, d, a, b)
+    integer, intent(in) :: f3, f7, d, a, b
+    integer :: n
+    select case (f7)
+    case (112)                                 ! fmv.x.w
+      call i_type(LOAD, 2, d, GP, AT_SINGLE + 4 * a)
+      return
+    case (120)                                 ! fmv.w.x
+      call s_type(STORE, 2, a, GP, AT_SINGLE + 4 * d)
+      return
+    case (16)                                  ! fsgnj, fsgnjn, fsgnjx with two times the same register
+      if (f3 /= 0) then
+        call i_type(LOAD, 2, A0, GP, AT_SINGLE + 4 * a)
+        call i_type(OPI, 1, A0, A0, 1)         ! without its sign
+        call i_type(OPI, 5, A0, A0, 1)
+        if (f3 == 1) then                      ! the opposite sign
+          call i_type(LOAD, 2, A1, GP, AT_SINGLE + 4 * a)
+          call u_type(LUI, A0, 524288)
+          call r_type(OP, 4, 0, A0, A0, A1)
+        end if
+        call s_type(STORE, 2, A0, GP, AT_SINGLE + 4 * d)
+      else
+        call i_type(LOAD, 2, RA, GP, AT_SINGLE + 4 * a)
+        call s_type(STORE, 2, RA, GP, AT_SINGLE + 4 * d)
+      end if
+      return
+    case (0, 4, 8, 12)
+      n = f7 / 4
+    case (44)
+      n = 4
+    case (80)
+      n = 5 + f3
+    case (104)
+      n = 8
+    case default                               ! 96
+      n = 9
+    end select
+    if (n == 8) then
+      call s_type(STORE, 2, a, GP, AT_ARGS)
+    else
+      call i_type(LOAD, 2, RA, GP, AT_SINGLE + 4 * a)
+      call s_type(STORE, 2, RA, GP, AT_ARGS)
+    end if
+    if (n <= 3 .or. (n >= 5 .and. n <= 7)) then
+      call i_type(LOAD, 2, RA, GP, AT_SINGLE + 4 * b)
+      call s_type(STORE, 2, RA, GP, AT_ARGS + 4)
+    end if
+    call helper(48 + n)                        ! the table is 192 bytes behind the start
+    if (n >= 5 .and. n /= 8) then              ! the result is a number for a general register
+      call i_type(LOAD, 2, d, GP, AT_ARGS + 8)
+    else
+      call i_type(LOAD, 2, RA, GP, AT_ARGS + 8)
+      call s_type(STORE, 2, RA, GP, AT_SINGLE + 4 * d)
+    end if
+  end subroutine soft_real
 
   integer function b_type(f3, a, b, d) result(r)           ! d: distance in bytes
     integer, intent(in) :: f3, a, b, d
@@ -2282,7 +2356,7 @@ contains
       case (int(z'5D'), int(z'5F'))            ! the second one if not comparable
         if (i%aux == int(z'5D')) call compare(1, TB, d, s)
         if (i%aux == int(z'5F')) call compare(1, TB, s, d)
-        call w(b_type(BNE, TB, ZR, 8))
+        call w(b_type(BNE, TB, ZR, merge(12, 8, soft)))
         call vmov(d, s, .true.)
       case default
         call trouble('unknown instruction', i%at)

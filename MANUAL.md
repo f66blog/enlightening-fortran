@@ -6,7 +6,7 @@ x86-64、ARM 64ビット（AArch64）、RISC-V 64ビットのLinuxプログラ�
 
 ## 使い方
 
-    enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4 | -wasm] [-o out.exe] [-check] [-O0 | -avx2] [-fast] [-gpu] [-parallel] [-stack kbytes] [-notraceback] [-v] file.f90 ... または @一覧 [name.dll | name.so | name.dylib ...]
+    enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4 | -esp32s31 | -rv32linux | -wasm] [-o out.exe] [-check] [-O0 | -avx2] [-fast] [-gpu] [-parallel] [-stack kbytes] [-notraceback] [-v] file.f90 ... または @一覧 [name.dll | name.so | name.dylib ...]
 
 - 指定なしで64ビットWindows用、`-32`で32ビットWindows用、`-dos`でDOS用のEXEを出力。`-linux`で64ビットLinux（x86-64）用の実行ファイルを出力。
   Linux上のコンパイラは、指定なしでLinux用を出力する（Windows用は`-win`）
@@ -623,6 +623,37 @@ OSもBIOSもライブラリも使わず、電源投入直後のプロセッサ�
   - シェルは始まるとき、カードの`/startup.txt`にある命令を1行ずつ実行する。PCをつながずに使うときに便利
 - 日付の時計はなく、`date_and_time`は1970年からの経過になる
 - CoreP4X（ESP32-P4 v3.2）で動くことを確かめた。PSRAMも32 MBすべて使え、`samples/memory.f90`は書き込み48 MB/s、読み出し43 MB/s、誤りなし（200 MHz。64バイトごとに触るだけなら読み出し150 MB/sほど）
+
+`-rv32linux`：RISC-V 32ビット（RV32IMA）のLinux用の実行ファイルを出力する。Cライブラリは使わない。
+
+- 浮動小数点の命令を使わない。Linuxのカーネルは、単精度（F）だけで倍精度（D）のないCPUでは、Fもないものとして扱うため（ESP32-S31など）。
+  `real(4)`も`real(8)`もソフトウェアで計算し、結果はほかのターゲットと同じ。圧縮命令（C）も使わない
+- しくみ：翻訳は`-riscv32`と同じ`src\m_riscv32.f90`。`real(4)`のレジスタはメモリーに置き（`soft_real`）、計算とシステムコールは`rt/lin32.c`が受け持つ
+- メモリーは80000000hより下だけを使う。ファイルは2 GBまで
+- `-parallel`、`-gpu`、Cの関数の呼び出し、tracebackはまだない
+- 実機：Metalio E-Ink4 Plus（ESP32-S31）に入れたLinux 6.18（esp32s31-ink-linux）で、簡単なプログラムが動くことを確かめた。
+  `python tools/linrun.py COM9 プログラム`が、シリアルのシェルを通して`/tmp`に送り、照合してから実行する（`pip install pyserial`が必要）
+- 試験：`tests/run_rv32linux.sh`（`qemu-riscv32`が必要）
+
+`-esp32s31`：EspressifのESP32-S31（Metalio E-Ink4 Plusなど）。実機（E-Ink4 Plus）で、入出力、単精度の浮動小数点の命令、320 MHz、外部メモリー、2つのコア、電子ペーパーの表示まで確かめた（模擬実行は`tests/s31sim.py`と`tests/s31paper.py`）。
+
+- 内蔵メモリー：スタックは64 KB、プログラムと静的な変数は合わせて356 KBまで、`allocate`はその後ろの2F07A000hまで
+- 外部メモリー（PSRAM、16 MBか32 MB、50000000hから。E-Ink4 Plusは32 MB）：起動のときに動かす。200 MHzで読み取りの時刻を調べ、だめなら100、50、20 MHzにする。
+  内蔵メモリーに入らない`allocate`、合わせて64 KBを超える静的な配列、`-stack`で64 KBより大きくしたスタックは、自動的にここに置く。
+  プログラム本体は内蔵メモリーに置く。動かないときは、必要なプログラムなら止まり、そうでなければ知らせて続ける。`samples\psram_s31.f90`で大きさと速さがわかる
+- `-parallel`：`do concurrent`を2つのコアで手分けする。2つ目のコアは最初に必要になったときに動き出し、あとは仕事を待つ。スタックは64 KBで、
+  45 KBを超えるローカル変数のある手続きの中の繰返しは1つのコアで計算する。例は`samples\two_s31.f90`
+- 電子ペーパー（E-Ink4 Plus、684×1216、16階調）：`samples\eink4.f90`のモジュール`eink4`を使う。`paper_start`、`paper_text`、`paper_show`。
+  信号も電源の手順もFortranで書いてあり、ライブラリは使わない。16の階調は、白・黒・白へ動かす回数の組み合わせを実機の写真から選んだもの（表は`light`と`PUSHES`。1台で測った値なので、ほかの個体では少し違うかもしれない）。写真のように滑らかな絵は、明るさ（実数、0〜1）を`paper_gray`で16階調に直す（誤差拡散。例は`samples\photo.f90`）。例は`samples\paper.f90`：
+  `enfor -esp32s31 -parallel -o paper samples\eink4.f90 samples\paper.f90`
+- フロントライト（E-Ink4 Plus）：同じモジュールの`paper_light(明るさ, 暖かさ, ok)`。どちらも0〜100で、暖かさ50で寒色と暖色を等しく混ぜる。明るさ0で消灯。
+  点灯は専用の回路（PWM）が続けるので、呼ぶのは変えるときだけでよい。メーカーの設定にならい、各色の点灯時間は最大10 %に抑えてある。例は`samples\light.f90`。
+- 速い書き換え（E-Ink4 Plus）：`paper_fast(画像, x1, y1, x2, y2, ok)`は、指定した範囲で変わった画素だけを白か黒へ動かす（8以上が白）。先に一度`paper_show`で全体を出しておく。何度も続けるときは`paper_power(.true., ok)`で高い電圧を入れたままにし、終わったら必ず`.false.`で切る。速い分だけ前の模様がうっすら残る。残像と電圧の片寄りは次の`paper_show`が消す。例は`samples\fast.f90`。
+- タッチ（E-Ink4 Plus）：`paper_start`のあと`paper_touch_start(ok)`を一度呼び、`paper_touch(x, y, 押している, 印)`を繰り返す。印は画面の下の3つで、左から1、2、3（0は無し）。例は指で描く`samples\draw.f90`。
+- 階調の実験（E-Ink4 Plus）：`paper_drive(画像, 波形, ok)`は、画素の番号ごとに自由な駆動の列（1は白へ、-1は黒へ、0は休み）を与える。白と黒の回数が等しくない列は断る。例は測定用チャートの`samples\tones.f90`。
+- `print`、`read`、時計、メモリー、エラーの報告が使える。割り込み、SDカード、`-app`、フラッシュへの書き込みはまだない
+- 起動のとき、動作周波数を320 MHzに上げる（電圧と手順はESP-IDFと同じ）。うまくいかなければ元のまま
+- `python tools/p4run.py プログラム`で読み込む（esptool 5.4以降）。フラッシュには何も書かない
 
 しくみ：WebAssemblyと同じ実行時ライブラリを使ったx64のコードを`src\m_riscv32.f90`が翻訳する。その前に`src\m_tidy.f90`が、スタックへの退避や余分な複写をレジスタに置き換えて短くする。
 64ビットのレジスタは、下位32ビットだけを機械のレジスタに置く。上位は、必要になる場所を調べて、下位からわからないときだけメモリーに置く。

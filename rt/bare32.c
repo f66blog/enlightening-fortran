@@ -10,10 +10,29 @@
    With -DP4 for the ESP32-P4 of Espressif: the program is in the internal memory (from 4FF40000h, 384 KB that neither the
    program in ROM nor the second cache needs, in all revisions of the chip), in machine mode without address translation;
    input and output through the USB Serial/JTAG controller. tools/p4run.py loads and starts a program. The wrong addresses
-   below 20000000h and the 256 KB below the stack are forbidden by the memory protection. */
+   below 20000000h and the 256 KB below the stack are forbidden by the memory protection.
+
+   With -DP4 -DS31 for the ESP32-S31: the same with 320 MHz, but no interrupts; the second core only for do concurrent
+   (-parallel). The internal memory is at 2F000000h, 16 or 32 MB outside the chip at 50000000h. The wrong addresses that are
+   forbidden end at 10000000h, because the interrupt controller is at 10800000h. */
 #include "soft64.c"
 
-#ifdef P4
+#ifdef S31
+#define USB 0x20391000u
+#define SYSTIMER 0x20399000u
+#define SYSTIMER_CLOCK 0x20587120u
+#define LP_WDT 0x20801000u
+#define HP_CLOCK 0x20587000u
+#define LP_CLOCK 0x20701000u
+#define PMU 0x20704000u
+#define ALIVE 0x20589000u
+#define TIMG0 0x20580000u
+#define TIMG1 0x20581000u
+#define TIMG1_CLOCK 0x2058711Cu
+#define PSRAM_START 0x50000000u
+#define MEMORY_END 0x2F07A000u                  /* the program in ROM has its variables and stacks behind; not needed later */
+#define DWDT_KEY 0x50D83AA1u
+#elif defined P4
 #define USB 0x500D2000u
 #define SYSTIMER 0x500E2000u
 #define LP_WDT 0x50116000u
@@ -111,8 +130,12 @@ register struct state *g asm("gp");
 /* ---- a program with the option -app asks the system for everything: it writes a number and up to 6 words to the place that
  * belongs to its task and causes an interrupt; the number becomes 0 when it is done */
 enum { APP_SLEEP = 1, APP_WRITE, APP_EXIT, APP_SIZE, APP_LOAD, APP_SAVE = 9, APP_READ, APP_DELETE };
-#define APP (info.stack_low == 0)
 #define APP_ROOM 0x200000u
+#ifdef S31                                      /* there is no shell yet */
+#define APP 0
+static s32 request(u32 number, u32 a, u32 b, u32 c, u32 d) { return ENOSYS; }
+#else
+#define APP (info.stack_low == 0)
 static s32 request(u32 number, u32 a, u32 b, u32 c, u32 d) {
     volatile u32 *w = (volatile u32 *)(own->mine && (u32)own != info.gp ? own->mine : W32(info.gp - 2048 + 8));  /* written by samples/apps.f90 */
     w[1] = a;
@@ -124,6 +147,7 @@ static s32 request(u32 number, u32 a, u32 b, u32 c, u32 d) {
     while (w[0]) ;
     return w[1];
 }
+#endif
 
 static u64 ticks(void);
 #ifdef KEEP                                     /* sh bare32.sh with T=-DKEEP: all output and the steps of the start stay in the */
@@ -206,7 +230,12 @@ static void __attribute__((noreturn)) stop(u32 test, u32 code) {
 /* ---- memory: whole pages */
 struct hole { u32 at, size; };
 #ifdef P4
-static void lock(void) { while (APP && __atomic_exchange_n(&g->locked, 1, __ATOMIC_ACQUIRE)) ; }
+#ifdef S31
+#define SHARED g->one_start                     /* the second core is awake */
+#else
+#define SHARED APP
+#endif
+static void lock(void) { while (SHARED && __atomic_exchange_n(&g->locked, 1, __ATOMIC_ACQUIRE)) ; }
 static void unlock(void) { __atomic_store_n(&g->locked, 0, __ATOMIC_RELEASE); }
 #else
 #define lock()
@@ -425,11 +454,20 @@ static u64 ticks(void) {
 }
 #endif
 
+#ifdef S31
+static s32 start_one(u32 first, u32 at, u32 bytes);
+static void ask_one(void);
+#endif
 s32 system_call(u32 number, u32 a, u32 b, u32 c) {
     struct handle *h = 0;
     struct file *f = 0;
     u32 k;
     u64 t, r;
+#ifdef S31                                      /* for lib/f_par.f90 */
+    if (number == 1014) return start_one(a, b, c);
+    if (number == 1015) { ask_one(); return 0; }
+    if (number == 1016) return info.stack_low;
+#endif
     if (a > 2 && a < NFILES) {
         h = (struct handle *)g->handles + a;
         if (h->file) f = (struct file *)g->files + (h->file - 1);
@@ -588,7 +626,9 @@ static void __attribute__((noreturn, used)) begin(void) {
     g->holes = g->files + 2048;
     g->line = get_memory(4096);
     if (append) copy(g->line, append, 4000);
-#ifdef P4
+#ifdef S31
+    if (info.stack_low >= PSRAM_START) free_memory(0x2F000000, 0x10000);         /* the usual place of the stack */
+#elif defined P4
     if (info.stack_low < PSRAM_START + 0x4000000) free_memory(0x4FF40000, 0x10000);        /* the usual place of the stack */
 #endif
     run(arguments(g->line, top), info.first, 0);
@@ -599,8 +639,10 @@ static void __attribute__((noreturn, used)) ended(void) {  /* after an error, wh
     stop(g->other + TEST, 3);
 }
 
-#ifndef P4
+#if !defined P4 || defined S31
 asm(".text\n .globl app_entry\n .globl app_abort\napp_entry: app_abort: j boot\n");    /* only for the ESP32-P4 */
+#endif
+#ifndef P4
 /* ---- machine mode, without address translation */
 static void enter(u32 at, u32 sp, u32 back) {   /* supervisor mode */
     CSRW(mepc, at);
@@ -699,8 +741,46 @@ asm(".text\n .option arch, +f\n .globl boot\n"
     "trap:   csrrw sp, mscratch, sp\n li sp, 0x80010000\n j trap_c\n .option arch, -f\n");
 
 #else
-/* ---- ESP32-P4: everything in machine mode */
+/* ---- ESP32-P4, ESP32-S31: everything in machine mode */
 #include "psram.c"
+#ifdef S31
+static u32 speed(void) {                        /* of the processor, in MHz */
+    u64 t = ticks();
+    u32 c = CSRR(mcycle);
+    while (ticks() - t < 16000) ;
+    return (CSRR(mcycle) - c + 500) / 1000;
+}
+/* 320 MHz from the PLL of the processor, memory 160, devices 107 and 53 MHz. The order and the voltage are those of ESP-IDF
+   (pmu_init, rtc_clk_cpu_freq_set_config). If something does not work the clock stays as it was */
+static u32 full_speed(void) {
+    u32 mhz = speed(), k;
+    if (mhz >= 300) return mhz;
+    if (W32(PMU + 0x34) >> 27 < 26) {           /* a little more voltage from the regulator in the chip */
+        change(PMU + 0x34, 31u << 27, 26u << 27);
+        wait_us(200);
+    }
+    if ((W32(HP_CLOCK) & 3) != 1) {             /* the PLL is perhaps off */
+        change(PMU + 0xF4, 0, 1 << 27 | 1 << 23);
+        change(PMU + 0xF4, 0, 1 << 19);
+        change(ALIVE, 0, 1 << 29);
+        change(PMU + 0x1C, 0, 1 << 27 | 1 << 23);
+        change(LP_CLOCK + 0x4C, 0xFFF, 8 << 4 | 1);                  /* 40 MHz * 8 / 1 */
+        change(HP_CLOCK + 0x174, 1 << 3, 0);    /* calibration */
+        for (k = 0; k < 500 && !(W32(HP_CLOCK + 0x174) & 1 << 2); k++) wait_us(20);
+        wait_us(10);
+        change(HP_CLOCK + 0x174, 0, 1 << 3);
+        if (k == 500) return mhz;
+    }
+    change(HP_CLOCK + 0x04, 0x3FFF, 0);         /* dividers: processor 1, memory 2, system 3, devices 2 */
+    change(HP_CLOCK + 0x08, 1, 1);
+    change(HP_CLOCK + 0x0C, 0x3FFF, 2);
+    change(HP_CLOCK + 0x10, 0x3FFF, 1);
+    change(HP_CLOCK, 3, 1);
+    W32(HP_CLOCK + 0x14) |= 1;                  /* all at once */
+    for (k = 0; k < 100000 && W32(HP_CLOCK + 0x14) & 1; k++) ;
+    return speed();
+}
+#endif
 
 struct frame { u32 x[32], f[32]; };
 
@@ -723,6 +803,7 @@ static int misaligned(struct frame *r, u32 word, u32 at) {
     return 0;
 }
 
+#ifndef S31
 /* a procedure in Fortran without arguments, with another stack; it may change all registers that the program uses. Its own
    traps (addresses that are not a multiple of 4) must not touch what is on the stack here */
 void call_there(u32 address, u32 stack);
@@ -838,14 +919,17 @@ static int interrupt(struct frame *r, u32 number) {
     if (g->next) switch_to(r, (struct context *)g->next, (struct context *)g->now);
     return 1;
 }
+#endif
 
 void __attribute__((used)) trap_c(struct frame *r) {
     u32 cause = CSRR(mcause) & 0xFFF, at = CSRR(mepc), value = CSRR(mtval);
     const char *text = 0;
     if (CSRR(mcause) >> 31) {
+#ifndef S31
         u32 what = interrupt(r, cause);
         if (what == 1) return;
         if (what == 2) text = "Runtime error: stack overflow in a task\n";
+#endif
         cause |= 0x80000000u;
     }
     if (!text && (cause == 4 || cause == 6) && misaligned(r, W32(at), value)) {
@@ -866,6 +950,15 @@ void __attribute__((used)) trap_c(struct frame *r) {
     else if (cause == 1 || (cause >= 4 && cause <= 7))
         text = value < info.stack_low && value >= info.stack_low - 0x40000 ?
                "Runtime error: stack overflow (see option -stack)\n" : "Runtime error: invalid memory access\n";
+#ifdef S31
+    if (g->starting && (cause == 5 || cause == 7) && at < PSRAM) {      /* the memory has no answer: go on without it */
+        STEP("error", cause);
+        STEP("       at", value);
+        g->late = 1;
+        CSRW(mepc, at + 4);
+        return;
+    }
+#endif
     if (!text || g->crashed || g->starting) {
         if (!text) text = "Runtime error: unexpected trap\n";
         put_text(0, g->starting ? "\nerror at the start of the external memory\n" : text);
@@ -883,6 +976,66 @@ void __attribute__((used)) trap_c(struct frame *r) {
     run(info.stack_low + info.stack_size - 4096, info.finish, (u32)ended);
 }
 
+#ifdef S31
+/* ---- the second core, for do concurrent with the option -parallel. It has registers and a stack of its own; everything else
+ * belongs to both, and so does the cache for data. one_page: 1024 bytes for the upper halves, 1024 for errors, 4096 that are
+ * forbidden (one_next), the stack to one_now. one_start: 1: it shall start, 2: it runs. After an error message is set */
+void one_entry(void);
+static s32 start_one(u32 first, u32 at, u32 bytes) {
+    u32 k, page = (at + 15) & ~15u;
+    u64 t;
+    if (g->one_start) return 0;
+    for (k = 0; k < 1024; k += 4) W32(page + k) = 0;
+    g->one_page = page;
+    g->one_next = (page + 2048 + 4095) & ~4095u;
+    g->one_now = (at + bytes) & ~15u;
+    g->call = first;
+    g->one_start = 1;
+    change(PMU + 0x1EC, 0xFFu << 16, 0xFFu << 16);                   /* not stalled, clocks, no reset */
+    change(HP_CLOCK + 0x20, 0, 3);
+    change(HP_CLOCK + 0x20, 1 << 2, 0);
+    asm volatile("fence");
+    asm volatile("mv a0, %0\n li t0, 0x2F8000A8\n jalr t0" :: "r"(one_entry) :            /* ROM: ets_set_appcpu_boot_addr */
+                 "ra", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "memory");
+    t = ticks();
+    while (*(volatile u32 *)&g->one_start == 1 && ticks() - t < TICKS / 10) ;
+    if (*(volatile u32 *)&g->one_start == 2) return 1;
+    change(HP_CLOCK + 0x20, 0, 1 << 2);
+    return 0;
+}
+void __attribute__((noreturn, used)) one_c(void) {
+    CSRW(pmpcfg0, 0);
+    CSRW(pmpcfg1, 0);
+    CSRW(pmpcfg2, 0);
+    CSRW(pmpcfg3, 0);
+    CSRW(pmpaddr0, g->one_next >> 2 | 0x1FF);
+    CSRW(pmpaddr1, 0x01FFFFFF);
+    asm volatile("csrs pmpcfg0, %0" :: "r"(0x9898));
+    if (g->far_end) allow_writing();
+    asm volatile("fence");
+    *(volatile u32 *)&g->one_start = 2;
+    run(g->one_now - 64, g->call, 0);
+}
+void __attribute__((used)) one_trap_c(struct frame *r) {
+    u32 cause = CSRR(mcause) & 0xFFF, at = CSRR(mepc), value = CSRR(mtval);
+    if (!(CSRR(mcause) >> 31) && (cause == 4 || cause == 6) && misaligned(r, W32(at), value)) {
+        CSRW(mepc, at + 4);
+        return;
+    }
+    g->message = (u32)(cause == 3 && W32(at + 4) == 0xDF90 ? "Runtime error: integer division by zero or overflow\n" :
+                       cause == 1 || (cause >= 4 && cause <= 7) ? "Runtime error: invalid memory access\n" : "Runtime error: unexpected trap\n");
+    asm volatile("fence");
+    for (;;) asm volatile("wfi");               /* the first one asks for it */
+}
+static void ask_one(void) {
+    if (!*(volatile u32 *)&g->message) return;
+    g->crashed = 1;
+    asm volatile("mv gp, %0" :: "r"(info.gp));
+    run(info.stack_low + info.stack_size - 4096, info.finish, (u32)ended);
+}
+#endif
+
+#ifndef S31
 static int second_part(void) {                  /* is it complete? Then the processor shall find it */
     u32 k, sum = 0;
     for (k = 0; k < info.late_bytes; k += 4) sum += W32(info.program + k);
@@ -925,6 +1078,7 @@ static int receive(void) {                      /* the part of the program that 
     }
     return second_part();
 }
+#endif
 
 void __attribute__((used)) boot_c(void) {
     u32 k, size, why = 0;
@@ -954,11 +1108,20 @@ void __attribute__((used)) boot_c(void) {
     W32(LP_WDT + 0x1C) |= 1u << 18;
     W32(LP_WDT + 0x20) = 0;
     for (k = TIMG0; k <= TIMG1; k += TIMG1 - TIMG0) {
+#ifdef S31
+        if (k == TIMG1 && (W32(TIMG1_CLOCK) & 3) != 1) break;       /* it has no clock, so it does not count */
+#endif
         W32(k + 0x64) = DWDT_KEY;
         W32(k + 0x48) = 1u << 22;               /* taken over, not enabled */
         W32(k + 0x64) = 0;
     }
+#ifdef S31
+    W32(SYSTIMER_CLOCK) = (W32(SYSTIMER_CLOCK) & ~10u) | 17;        /* it can be off; the crystal, 16 MHz behind the divider */
     W32(SYSTIMER) |= 1u << 31 | 1u << 30;
+    g->room2[0] = speed();                      /* gp + 3B8h: as the program in ROM left it */
+#else
+    W32(SYSTIMER) |= 1u << 31 | 1u << 30;
+#endif
     g->starting = 1;
     g->mhz = full_speed();
     for (k = 0; k < 5 && !(size = start_psram(&why)); k++) wait_us(20000);
@@ -982,19 +1145,35 @@ again:
     for (k = info.clear[0]; k < info.clear[1]; k++) W8(k) = 0;
     for (k = info.clear[2]; k & 3; k++) W8(k) = 0;
     for (; k < info.clear[3]; k += 4) W32(k) = 0;
+#ifndef S31
     if (info.late_bytes && !receive()) {
         put_text(0, "\nthe second part of the program did not arrive: the newest tools/p4run.py is necessary\n");
         stop(0, 3);
     }
+#endif
     g->free = info.heap;
     g->end = MEMORY_END;
+#ifdef S31                                      /* all entries off first: they must never overlap, not even for a moment */
+    CSRW(pmpcfg0, 0);
+    CSRW(pmpcfg1, 0);
+    CSRW(pmpcfg2, 0);
+    CSRW(pmpcfg3, 0);
+#endif
     CSRW(pmpaddr0, ((info.stack_low - 0x40000) >> 2) | 0x7FFF);     /* forbidden: 256 KB below the stack; 0 to 1FFFFFFFh */
+#ifdef S31
+    CSRW(pmpaddr1, 0x01FFFFFF);                 /* 0 to 0FFFFFFFh */
+#else
     CSRW(pmpaddr1, 0x03FFFFFF);
+#endif
     asm volatile("csrs pmpcfg0, %0" :: "r"(0x9898));
+#ifndef S31                                     /* there they stay off; and 20801000h is a watchdog */
     for (k = 0; k < 48; k++) W32(0x20801000 + 4 * k) = 0x1FC00000;  /* interrupts: all off; machine mode, lowest level */
     CSRW(0x347, 0);
     asm volatile("csrsi mstatus, 8");
+#endif
+#ifndef S31
     STEP("begin", 0);
+#endif
     begin();
 }
 
@@ -1011,21 +1190,37 @@ again:
     " .irp n, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31\n" \
     " lw x\\n, 4*\\n(sp)\n .endr\n lw sp, 8(sp)\n mret\n"
 
+#ifdef S31
+#define FIRST_STACK "0x2F00F000"
+#else
+#define FIRST_STACK "0x4FF4F000"
+#endif
 asm(".text\n .option arch, +f\n .globl boot\n"
     "boot:   csrw mie, zero\n csrci mstatus, 8\n fence.i\n"
     " lla t0, trap\n csrw mtvec, t0\n ori t0, t0, 3\n csrw mtvec, t0\n"            /* 3: the only way of the P4 */
     " lla t0, info\n lw t1, 20(t0)\n csrw mscratch, t1\n"                         /* the stack for traps ends at gp */
-    " li sp, 0x4FF4F000\n"                                                       /* until the program starts */
+    " li sp, " FIRST_STACK "\n"                                                       /* until the program starts */
     " li t0, 0x2000\n csrs mstatus, t0\n csrw fcsr, zero\n j boot_c\n"
     TRAP("trap", "trap_c")
+#ifdef S31
+    "one_entry: csrw mie, zero\n csrci mstatus, 8\n fence.i\n"
+    " lla t0, one_trap\n csrw mtvec, t0\n ori t0, t0, 3\n csrw mtvec, t0\n"
+    " lla t0, info\n lw t0, 20(t0)\n lw gp, 0x3A4(t0)\n addi sp, gp, 2047\n addi sp, sp, 1\n csrw mscratch, sp\n"
+    " lw sp, 0x3AC(t0)\n addi sp, sp, -64\n"
+    " li t0, 0x2000\n csrs mstatus, t0\n csrw fcsr, zero\n j one_c\n"
+    TRAP("one_trap", "one_trap_c")
+#endif
+#ifndef S31
     "one_entry: csrw mie, zero\n csrci mstatus, 8\n fence.i\n"
     " lla t0, one_trap\n csrw mtvec, t0\n ori t0, t0, 3\n csrw mtvec, t0\n"
     " lla t0, info\n lw gp, 20(t0)\n lw sp, 0x3A4(gp)\n addi sp, sp, 2047\n addi sp, sp, 1\n csrw mscratch, sp\n"
     " lw sp, 0x3A4(gp)\n lui t0, 1\n add sp, sp, t0\n"
     " li t0, 0x2000\n csrs mstatus, t0\n csrw fcsr, zero\n j one_c\n"
     TRAP("one_trap", "one_trap_c")
+#endif
     " .option arch, -f\n");
 
+#ifndef S31
 /* ---- option -app: a task of another program starts at app_entry, with its own stack */
 void __attribute__((noreturn, used)) app_c(u32 sp) {
     u32 k, top = (sp - 4096) & ~15u;
@@ -1048,4 +1243,5 @@ void __attribute__((noreturn, used)) app_stop(void) { g->files = 0; stop(0, 3); 
 asm(".text\n .globl app_entry\n .globl app_abort\n"
     "app_entry: lla t0, info\n lw gp, 20(t0)\n csrw fcsr, zero\n mv a0, sp\n j app_c\n"
     "app_abort: j app_stop\n");
+#endif
 #endif

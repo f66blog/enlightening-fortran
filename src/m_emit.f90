@@ -9,7 +9,7 @@ module m_emit
   use m_arm64, only: arm_module, arm_mac, mac_at, mac_table, arm_traceback, tb_pairs, ntb_pairs
   use m_code, only: addr_mac, addr_mark, addr_split, addr_lo, addr_hi
   use m_riscv64, only: riscv_module, rv_traceback, rv_pairs, nrv_pairs
-  use m_riscv32, only: riscv32_module
+  use m_riscv32, only: riscv32_module, soft
   implicit none
   private
   integer, parameter, public :: SEG_NONE = 0, SEG_DATA = 1, SEG_BSS = 2
@@ -66,6 +66,11 @@ module m_emit
   logical, public :: target_p4 = .false.        ! ... for the ESP32-P4, else for QEMU
   integer, parameter :: P4_STACK = 1341390848, P4_BASE = 1341456384, P4_END = 1341784064    ! 4FF40000h, 4FF50000h, 4FFA0000h
   integer, parameter :: P4_OUTSIDE = 1207959552       ! 48000000h: 32 MB outside the chip
+  integer, parameter :: S31_OUTSIDE = 1342177280      ! 50000000h: 16 or 32 MB outside the chip
+  logical, public :: target_lin32 = .false.     ! RISC-V with 32 bits for Linux; then target_bare is set, too
+  logical, public :: target_s31 = .false.       ! ... for the ESP32-S31; then target_p4 is set, too
+  integer, parameter :: S31_STACK = 788529152, S31_BASE = 788594688, S31_END = 788959232      ! 2F000000h, 2F010000h, 2F069000h:
+                                                ! behind are the buffers of the program in ROM that receives the program
   logical, public :: target_app = .false.       ! ... for the shell there, see samples/apps.f90; then target_p4 is set, too
   integer, public :: image_shift = 0            ! start of the program - WIN_BASE
   logical, public :: target_arm = .false.       ! AArch64: also made from a program for Linux
@@ -153,6 +158,7 @@ contains
     if (target_bare) rtlen = rtq_size - WIN_DATA
     if (target_p4) rtlen = rtp_size - WIN_DATA
     if (target_p4) image_shift = P4_BASE - WIN_BASE
+    if (target_s31) image_shift = S31_BASE - WIN_BASE
     if (target_arm) rtlen = arm_size - WIN_DATA
     if (target_riscv) rtlen = rvl_size - WIN_DATA
     allocate(code(65536), dat(4096), fix(3,4096), lab(1024), block_at(1024))
@@ -1756,7 +1762,7 @@ contains
     character(len=1), allocatable :: b(:), rt(:), c(:), d(:), pieces(:), rv(:)
     integer, allocatable :: list(:,:)
     integer :: ntext, data_first, i, n, at, code_first, first, finish, at_code, at_data, stack_low, stack_size
-    integer :: base, rt_data, heap, physical, bss_first, outside, program_at, far, inside, total
+    integer :: base, rt_data, heap, physical, bss_first, outside, outside_first, program_at, far, inside, total
     integer(kind=selected_int_kind(18)) :: last
     ntext = rtlen + ncode
     base = WIN_BASE + image_shift
@@ -1764,12 +1770,13 @@ contains
     data_first = base + 16384
     bss_first = data_first + roundup(ndata, 16)
     last = int(data_first, kind=kind(last)) + roundup(ndata, 16) + nbss + PAGE
-    outside = P4_OUTSIDE
+    outside_first = merge(S31_OUTSIDE, P4_OUTSIDE, target_s31)
+    outside = outside_first
     if (target_p4) then                            ! what is too large for the internal memory goes to the external one
-      stack_low = P4_STACK
-      stack_size = P4_BASE - P4_STACK
+      stack_low = merge(S31_STACK, P4_STACK, target_s31)
+      stack_size = merge(S31_BASE - S31_STACK, P4_BASE - P4_STACK, target_s31)
       if (stack_bytes > stack_size .and. stack_bytes /= 1048576) then
-        stack_low = P4_OUTSIDE + 262144            ! behind 256 KB that are forbidden
+        stack_low = outside_first + 262144            ! behind 256 KB that are forbidden
         stack_size = roundup(stack_bytes, PAGE)
         outside = stack_low + stack_size
       end if
@@ -1778,19 +1785,27 @@ contains
         outside = outside + roundup(nbss, PAGE)
         last = data_first + roundup(ndata, 16) + PAGE
       end if
-      if (outside - P4_OUTSIDE > 32 * 1048576 .or. nbss > 32 * 1048576) &
-        call fail('the static variables and the stack are too large for the ESP32-P4')
+      n = 32 * 1048576
+      if (outside - outside_first > n .or. nbss > n) &
+        call fail('the static variables and the stack are too large for the ESP32-' // merge('S31', 'P4 ', target_s31))
     end if
     call apply_fixups(data_first, bss_first, TEXT + rtlen, strings_at())
-    allocate(rt(WIN_DATA + rtlen), c(ntext), d(max(ndata, 1)), pieces(roundup(merge(p32_size, r32_size, target_p4), 4)))
+    allocate(rt(WIN_DATA + rtlen), c(ntext), d(max(ndata, 1)), &
+             pieces(roundup(merge(merge(s32_size, p32_size, target_s31), merge(l32_size, r32_size, target_lin32), target_p4), 4)))
     pieces = achar(0)
-    if (target_p4) then
+    if (target_s31) then
+      call unhex(rtp_hex, rtp_size, rt, 0)
+      call unhex(s32_hex, s32_size, pieces, 0)
+      call move_runtime(rt, S31_BASE)
+    else if (target_p4) then
       call unhex(rtp_hex, rtp_size, rt, 0)
       call unhex(p32_hex, p32_size, pieces, 0)
     else
       call unhex(rtq_hex, rtq_size, rt, 0)
-      call unhex(r32_hex, r32_size, pieces, 0)
+      if (target_lin32) call unhex(l32_hex, l32_size, pieces, 0)
+      if (.not. target_lin32) call unhex(r32_hex, r32_size, pieces, 0)
     end if
+    soft = target_lin32
     call connect_entries(rt, WIN_DATA)
     call tell_runtime(rt, TEXT + rtlen, mainlab)
     c(1:rtlen) = rt(WIN_DATA+1:)
@@ -1800,7 +1815,11 @@ contains
     call code_addresses(list, TEXT)
     n = ncode                                      ! rt/vmath.asm and rt/mat.asm are behind the procedures
     if (assembler_at >= 0) n = lab(assembler_at)
-    if (target_p4 .and. last > P4_END) call fail('the static variables are too large for the ESP32-P4')
+    if (target_s31) then
+      if (last > S31_END) call fail('the static variables are too large for the ESP32-S31')
+    else if (target_p4 .and. last > P4_END) then
+      call fail('the static variables are too large for the ESP32-P4')
+    end if
     if (.not. target_p4 .and. last > 1700000000) call fail('the static variables are too large together; use allocatable')
     code_first = int(last) / PAGE * PAGE
     far = 0
@@ -1817,7 +1836,7 @@ contains
                             code_first, own_range, far, i, first, finish, program_at, rv)
         inside = size(rv)
         if (far /= 0) inside = program_at - code_first
-        if (far == 0 .and. target_p4 .and. P4_END - code_first - inside < 32768) then
+        if (far == 0 .and. target_p4 .and. .not. target_s31 .and. P4_END - code_first - inside < 32768) then
           far = outside
           cycle
         end if
@@ -1827,7 +1846,14 @@ contains
       exit
     end do
     if (far /= 0) outside = far + roundup(size(rv) - inside, PAGE)
-    if (target_p4) then                            ! the stack is in front of the program or outside, the rest is free
+    if (target_s31) then
+      heap = roundup(code_first + inside, PAGE)
+      if (code_first + inside > S31_END) then
+        write(*, '(a,i0,a)') 'the program is ', roundup(code_first + inside - S31_END, 1024) / 1024, ' KB too large'
+        call fail('the program is too large for the ESP32-S31')
+      end if
+      physical = 0
+    else if (target_p4) then                       ! the stack is in front of the program or outside, the rest is free
       heap = roundup(code_first + inside, PAGE)
       if (P4_END - heap < 16384) then
         write(*, '(a,i0,a)') 'the program is ', roundup(16384 - (P4_END - heap), 1024) / 1024, ' KB too large'
@@ -1838,7 +1864,7 @@ contains
       stack_low = (code_first + size(rv) - 1) / AREA * AREA + 2 * AREA
       stack_size = (stack_bytes + 65536 - 1) / AREA * AREA + AREA
       heap = stack_low + stack_size
-      physical = RAM
+      physical = merge(0, RAM, target_lin32)
     end if
     call put4(rv, INFO, first)
     call put4(rv, INFO + 4, finish)
@@ -1850,7 +1876,7 @@ contains
     call put4(rv, INFO + 28, data_first)
     call put4(rv, INFO + 32, data_first + size(d))
     call put4(rv, INFO + 36, code_first)
-    if (bss_first >= P4_OUTSIDE .and. bss_first < P4_STACK) then
+    if (target_p4 .and. bss_first >= outside_first .and. bss_first < outside_first + 67108864) then
       call put4(rv, INFO + 32, bss_first)
       call put4(rv, INFO + 36, outside)
     end if
@@ -1873,13 +1899,13 @@ contains
     call unhex_str('7F454C46010101', b, 0)
     call put4(b, 16, 2 + 243 * 65536)              ! program, RISC-V
     call put4(b, 20, 1)
-    call put4(b, 24, merge(code_first + BOOT, RAM, target_p4))
+    call put4(b, 24, merge(code_first + BOOT, RAM, target_p4 .or. target_lin32))
     call put4(b, 28, 52)                           ! the following table
-    call put4(b, 36, 2)                            ! real(4) in registers
+    call put4(b, 36, merge(0, 2, target_lin32))    ! real(4) in registers
     call put4(b, 40, 52 + 32 * 65536)
-    call put4(b, 44, merge(3, 4, target_p4 .and. far == 0) + 40 * 65536)
+    call put4(b, 44, merge(3, 4, (target_p4 .and. far == 0) .or. target_lin32) + 40 * 65536)
     at = 52
-    if (.not. target_p4) call segment(2048, 0, 8, 8)
+    if (.not. (target_p4 .or. target_lin32)) call segment(2048, 0, 8, 8)
     call segment(AT_RT, rt_data, WIN_DATA, data_first - rt_data)
     call segment(at_data, data_first, size(d), merge(size(d), roundup(ndata, 16) + max(nbss, 16), target_p4))
     call segment(at_code, code_first, inside, inside)
@@ -1907,6 +1933,23 @@ contains
       at = at + 32
     end subroutine segment
   end subroutine write_bare
+
+  ! rtp was made for the ESP32-P4: the addresses in it for another place, see rt/rtx64.asm
+  subroutine move_runtime(rt, base)
+    character(len=1), intent(inout) :: rt(:)
+    integer, intent(in) :: base
+    integer, parameter :: PAGE = 4096
+    integer :: i, v
+    i = 0
+    do while (i <= size(rt) - 4)
+      v = get4(rt, i)
+      if (v >= P4_BASE + PAGE .and. v < P4_BASE + 4 * PAGE) then
+        call put4(rt, i, v - P4_BASE + base)
+        i = i + 3
+      end if
+      i = i + 1
+    end do
+  end subroutine move_runtime
 
   ! A program that a task of samples/apps.f90 loads from a file. It is made twice for places that are 16 MB apart: where the
   ! results differ is the last byte of an address, and there is no other dependence on the place. The file: 16 words
@@ -1939,15 +1982,7 @@ contains
       pieces = achar(0)
       call unhex(rtp_hex, rtp_size, rt, 0)
       call unhex(p32_hex, p32_size, pieces, 0)
-      i = 0
-      do while (i <= size(rt) - 4)                   ! it was made for another place, see rt/rtx64.asm
-        v = get4(rt, i)
-        if (v >= P4_BASE + PAGE .and. v < P4_BASE + 4 * PAGE) then
-          call put4(rt, i, v - P4_BASE + base)
-          i = i + 3
-        end if
-        i = i + 1
-      end do
+      call move_runtime(rt, base)
       call connect_entries(rt, WIN_DATA)
       call tell_runtime(rt, TEXT + rtlen, mainlab)
       c(1:rtlen) = rt(WIN_DATA+1:)

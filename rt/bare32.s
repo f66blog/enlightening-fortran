@@ -15,13 +15,51 @@ _start: j       move
         .endr
         .org    104
         j       boot
+        .ifndef LIN32
         j       app_entry               # 108, 112: for programs that run as a task of another one (option -app)
         j       app_abort
+        .else
+        .word   0, 0
+        .endif
         .globl  flash_at                # 116: written by tools/p4flash.py
 flash_at: .word 0
         .org    128
         .globl  info
 info:   .zero   64                      # filled in by the compiler, see write_bare in src/m_emit.f90
+
+        .ifdef LIN32                    # 192: real(4) without registers for it, see soft_real in src/m_riscv32.f90
+        .irp    f, s_add, s_sub, s_mul, s_div, s_sqrt, s_le, s_lt, s_eq, s_from_int, s_to_int
+        j       go_\f
+        .endr
+# the numbers are at gp + 180h, 184h, the result comes to 188h; no register changes, except ra
+        .irp    f, s_add, s_sub, s_mul, s_div, s_sqrt, s_le, s_lt, s_eq, s_from_int, s_to_int
+go_\f:  sw      t0, 400(gp)
+        lla     t0, \f
+        j       soft
+        .endr
+soft:   sw      ra, 404(gp)
+        sw      t1, 408(gp)
+        sw      t2, 412(gp)
+        sw      a0, 416(gp)
+        sw      a1, 420(gp)
+        sw      a2, 424(gp)
+        sw      a3, 428(gp)
+        sw      a4, 432(gp)
+        lw      a0, 384(gp)
+        lw      a1, 388(gp)
+        jalr    t0
+        sw      a0, 392(gp)
+        lw      ra, 404(gp)
+        lw      t0, 400(gp)
+        lw      t1, 408(gp)
+        lw      t2, 412(gp)
+        lw      a0, 416(gp)
+        lw      a1, 420(gp)
+        lw      a2, 424(gp)
+        lw      a3, 428(gp)
+        lw      a4, 432(gp)
+        ret
+        .endif
 
 # rep movs: t1 bytes from s5 to s6; both registers are behind the bytes at the end. The areas may overlap
 move:   sub     t0, s6, s5
