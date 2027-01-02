@@ -4,7 +4,7 @@ module m_emit
   use m_blob
   use m_lib
   use m_lib64
-  use m_dll, only: find_export, dll_name, find_shared, windows_function, beside, mac_library
+  use m_dll, only: find_export, dll_name, find_shared, windows_function, mac_function, beside, mac_library
   use m_wasm, only: wasm_module, wasm_traceback, wasm_frame, wasm_divide, wpairs, nwpairs, wfunc, FRAME_AT
   use m_arm64, only: arm_module, arm_mac, mac_at, mac_table, arm_traceback, tb_pairs, ntb_pairs
   use m_code, only: addr_mac, addr_mark, addr_split, addr_lo, addr_hi
@@ -483,7 +483,7 @@ contains
       k = fix(3, i)
       if (sym(k) /= 0) cycle
       if (srcname_of(imp_line(k)) == '(library)') then
-        if (windows_function(trim(imp_name(k)))) cycle                       ! it is never reached
+        if (windows_function(trim(imp_name(k))) .or. mac_function(trim(imp_name(k)))) cycle      ! it is never reached
       else
         if (find_shared(trim(imp_name(k)), imp_line(k)) < 0) cycle
       end if

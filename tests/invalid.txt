@@ -3456,3 +3456,52 @@ contains
 end module m
 program p
 end program p
+!@ coarray1
+program p
+  implicit none
+  integer :: a(3)[*], v(3)
+  a = 1
+  v(1)[2] = 2    !E not a coarray
+end program
+!@ coarray2
+program p
+  implicit none
+  integer :: a(3)[*]
+  a(4)[1] = 2    !E out of bounds
+end program
+!@ coarray3
+program p
+  implicit none
+  integer :: a(3)[*]
+  critical
+    a = 1
+    sync all    !E inside critical
+  end critical
+end program
+!@ coarray4
+program p
+  implicit none
+  integer :: a(3)[*]
+  nullify(a)    !E neither allocatable nor a pointer
+end program
+!@ event1
+program p
+  use, intrinsic :: iso_fortran_env, only: event_type
+  implicit none
+  integer :: a[*]
+  type(event_type) :: e    !E must be a coarray
+end program
+!@ event2
+program p
+  use, intrinsic :: iso_fortran_env, only: event_type
+  implicit none
+  type(event_type) :: e[*]
+  event wait (e[1])    !E only possible for an event of this image
+end program
+!@ event3
+program p
+  use, intrinsic :: iso_fortran_env, only: event_type
+  implicit none
+  type(event_type) :: e[*], f[*]
+  e = f    !E can only be changed by
+end program

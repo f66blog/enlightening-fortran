@@ -82,6 +82,8 @@ module m_expr
     ! allocatable one, but only the creator of the type allocates it; preset: it has a default value
     integer :: lens = 0
     logical :: lenpar = .false., sized = .false., preset = .false.
+    integer :: co = 0                     ! coarray: the symbol of all its parts, whose last dimension is the image
+    logical :: images = .false.           ! it is such a symbol
     logical :: packed = .false.           ! holds the values of several iterations, see m_vec
   end type symbol
   type :: procedure_t
@@ -220,6 +222,7 @@ module m_expr
     integer :: clen = 0                   ! length of a string, -1: known at run time only
     integer :: ls = 0                     ! frame word with the length of the strings of a temporary array
     real(dp) :: rval = 0
+    logical :: changed = .false.          ! a coarray that gets a value here; only for -check
     logical :: call = .false.             ! contains a user procedure reference
     integer :: line = 0
   end type node
@@ -246,6 +249,10 @@ module m_expr
   ! do concurrent: nesting depth; the innermost scope with default(none) and its shared variables
   integer, parameter :: MAXSHARED = 200
   integer :: nlibrary = 0, lib_scope(MAXLIB)     ! modules with intrinsic procedures, see scan_library
+  integer :: co_scope = 0                  ! the module in lib/f_coarray.f90; 0: there are no images
+  logical :: in_event = .false.            ! inside event post or event wait
+  integer :: co_image = 0                  ! the function of lib/f_coarray.f90 for the subscript in [ ]
+  logical :: in_transfer = .false.         ! inside an input or output statement
   integer :: conc_depth = 0, none_scope = 0, none_first = 1, nshared = 0, shared(MAXSHARED) = 0
 
   ! intrinsic functions
@@ -1966,7 +1973,15 @@ contains
     if (sy(s)%ty == TY_NONE) call fail("'" // trim(sy(s)%name) // "' has no declared type")
     if (sy(s)%cls == C_VAR) call check_simple_use(s)
     if (sy(s)%cls == C_VAR .and. none_scope /= 0) call check_locality(s)
-    n = whole_node(s)
+    if (coindexed(s)) then
+      n = subscripted(whole_node(sy(s)%co))
+    else
+      n = whole_node(s)
+    end if
+    if (check_sizes) then                  ! see note_element in m_gen
+      if (nd(n)%rank == 0 .and. sy(s)%co /= 0) nd(n)%call = .true.
+      if (nd(n)%bind /= 0) nd(n)%call = nd(n)%call .or. nd(nd(n)%bind)%call
+    end if
     do
       if (is_op('(')) then
         if (nd(n)%ty == TY_CHR .and. .not. is_whole_array(n)) then
@@ -2583,7 +2598,7 @@ contains
     end do
     if (nd(n)%op /= N_VAR) call fail('an allocatable variable or a pointer is expected here')
     s = nd(n)%sym
-    if (.not. (sy(s)%alloc .or. sy(s)%pointer)) &
+    if (.not. (sy(s)%alloc .or. sy(s)%pointer) .or. sy(s)%co /= 0) &
       call fail("'" // trim(sy(s)%name) // "' is neither allocatable nor a pointer")
     if (sy(s)%sized .and. .not. in_creator()) &
       call fail("'" // trim(sy(s)%name) // "' is not allocatable; its shape is given by the length parameters")
@@ -3612,6 +3627,11 @@ contains
   recursive logical function is_target(n) result(r)        ! may a pointer point to n?
     integer, intent(in) :: n
     integer :: s
+    if (nd(n)%op == N_VAR .or. nd(n)%op == N_ELEM .or. nd(n)%op == N_SECT) then
+      s = nd(n)%sym
+      r = sy(s)%target
+      if (sy(s)%co /= 0 .or. sy(s)%images) return
+    end if
     r = behind_pointer(n)
     if (r) return
     select case (nd(n)%op)
@@ -3679,7 +3699,7 @@ contains
   subroutine check_associable(n)
     integer, intent(in) :: n
     if (nd(n)%op /= N_VAR) call fail('a pointer is required here')
-    if (.not. sy(nd(n)%sym)%pointer) call fail("'" // trim(sy(nd(n)%sym)%name) // "' is not a pointer")
+    if (.not. sy(nd(n)%sym)%pointer .or. sy(nd(n)%sym)%co /= 0) call fail("'" // trim(sy(nd(n)%sym)%name) // "' is not a pointer")
     if (nd(n)%bind /= 0) then
       call check_definable(nd(n)%bind)
     else
@@ -3860,7 +3880,7 @@ contains
   recursive integer function subscripted(whole) result(n)       ! ip is at (
     integer, intent(in) :: whole
     integer :: a, last, k, r, e, s
-    logical :: section
+    logical :: section, all
     s = nd(whole)%sym
     if (nd(whole)%op /= N_VAR) then
       call fail('this is not an array')
@@ -3868,7 +3888,8 @@ contains
     if (sy(s)%rank == 0) then
       call fail("'" // trim(sy(s)%name) // "' is not an array or function")
     end if
-    ip = ip + 1
+    all = sy(s)%images .and. is_op('[')    ! t[k]: the whole part of image k
+    if (.not. all) ip = ip + 1
     n = mk(N_ELEM, sy(s)%ty, sy(s)%kd)
     nd(n)%sym = s
     nd(n)%clen = sy(s)%clen
@@ -3878,13 +3899,19 @@ contains
     r = 0
     section = .false.
     do k = 1, sy(s)%rank
-      a = subscript()
+      if (sy(s)%images .and. k == sy(s)%rank) then
+        a = image_subscript(s, all .or. k == 1)
+      else if (all) then
+        a = mk(N_TRIP, TY_INT, 4)
+      else
+        a = subscript()
+      end if
       if (nd(a)%op == N_TRIP) then
         section = .true.
         r = r + 1
         if (nd(a)%b == 0 .and. sy(s)%assumed_size .and. k == sy(s)%rank) &
           call fail('the last dimension of an assumed-size array needs an upper bound')
-        if (has_elements(s, k, a)) then
+        if (has_elements(s, k, a) .and. sy(s)%constshape) then
           call check_subscript(s, k, nd(a)%a)
           if (nd(a)%c == 0) call check_subscript(s, k, nd(a)%b)
         end if
@@ -3904,11 +3931,14 @@ contains
       end if
       last = a
       if (nd(a)%call) nd(n)%call = .true.
-      if (k < sy(s)%rank) then
+      if (k < sy(s)%rank .and. .not. all .and. .not. (sy(s)%images .and. k == sy(s)%rank - 1)) then
         if (.not. accept(',')) call fail("wrong number of subscripts for '" // trim(sy(s)%name) // "'")
       end if
     end do
-    if (.not. accept(')')) call fail("wrong number of subscripts for '" // trim(sy(s)%name) // "'")
+    if (.not. sy(s)%images) then
+      if (.not. accept(')')) call fail("wrong number of subscripts for '" // trim(sy(s)%name) // "'")
+    end if
+    if (check_sizes .and. sy(s)%co /= 0 .and. .not. section) nd(n)%call = .true.           ! see note_element in m_gen
     if (section) then
       nd(n)%op = N_SECT
       nd(n)%rank = r
@@ -3925,6 +3955,45 @@ contains
       n = constant_at(s, e)
     end if
   end function subscripted
+
+  ! ---------------------------------------------------------------- coarrays
+  ! t[k], t(i)[k]: a part of the array of all images (see declare_coarray in m_stmt), with the image as the last subscript
+  logical function coindexed(s)            ! ip is behind the name
+    integer, intent(in) :: s
+    integer :: p
+    coindexed = .false.
+    p = ip
+    if (is_op('(')) p = match_paren(ip) + 1
+    if (tk_type(p) /= T_OP) return
+    if (tk_text(p) /= '[') return
+    if (sy(s)%co == 0) then
+      if (p == ip) return                  ! may have another meaning
+      call fail("'" // trim(sy(s)%name) // "' is not a coarray")
+    end if
+    coindexed = .true.
+  end function coindexed
+
+  recursive integer function image_subscript(s, whole) result(n)
+    integer, intent(in) :: s
+    logical, intent(in) :: whole           ! there are no other subscripts
+    integer :: args(MAXARG), first, f
+    character(len=NAMELEN) :: kws(MAXARG)
+    if (.not. whole) then
+      if (.not. accept(')')) call fail("wrong number of subscripts for '" // trim(sy(s)%name) // "'")
+    end if
+    call expect('[')
+    args(1) = expr()
+    if (nd(args(1))%ty /= TY_INT .or. nd(args(1))%rank > 0) call fail('the number of an image must be a scalar integer')
+    if (nd(args(1))%kd /= 4) args(1) = convert(args(1), TY_INT, 4)
+    call expect(']')
+    if (in_pure()) call fail('a pure procedure cannot use the variables of other images')
+    if (conc_depth > 0) call fail('the variables of other images cannot be used inside do concurrent or forall')
+    args(2) = mk_int(merge(-1, 1, in_transfer) * tk_line(ip-1))
+    kws(1:2) = ' '
+    f = co_image
+    call bind_args(sy(f)%proc, args, kws, 2, first)
+    n = call_node(f, first)
+  end function image_subscript
 
   integer function constant_at(s, e)       ! element number e (from 0) of a constant array
     integer, intent(in) :: s, e
@@ -3986,8 +4055,18 @@ contains
 
   subroutine check_subscript(s, k, a)      ! compile-time check of a constant subscript
     integer, intent(in) :: s, k, a
+    integer :: lb, ext, info
     if (a == 0) return
-    if (nd(a)%op /= N_ICON .or. .not. sy(s)%constshape) return
+    if (nd(a)%op /= N_ICON) return
+    if (sy(s)%co /= 0 .or. (sy(s)%images .and. k < sy(s)%rank)) then    ! a coarray is a pointer; see declare_coarray
+      info = sy(merge(sy(s)%co, s, sy(s)%co /= 0))%ival + 40 + 16 * (k - 1)
+      lb = data_word(info)
+      ext = data_word(info + 8)
+      if (ext == 0) return
+      if (nd(a)%lval < lb .or. nd(a)%lval > int(lb, kind=i8) + ext - 1) call fail('subscript out of bounds')
+      return
+    end if
+    if (.not. sy(s)%constshape) return
     if (sy(s)%assumed_size .and. k == sy(s)%rank) return
     if (sy(s)%ext(k) == 0) return
     if (nd(a)%lval < sy(s)%lb(k) .or. nd(a)%lval > int(sy(s)%lb(k), kind=i8) + sy(s)%ext(k) - 1) &
@@ -4813,9 +4892,18 @@ contains
     end do
   end subroutine check_stored_back
 
+  logical function is_event(ty, kd)        ! event_type of iso_fortran_env, see lib/f_coarray.f90
+    integer, intent(in) :: ty, kd
+    is_event = .false.
+    if (ty /= TY_DER .or. co_scope == 0) return
+    is_event = td(kd)%name == 'event_type' .and. td(kd)%home == co_scope
+  end function is_event
+
   recursive subroutine check_definable(n)
     integer, intent(in) :: n
     integer :: s, i
+    if (is_event(nd(n)%ty, nd(n)%kd) .and. .not. in_event) &
+      call fail("an event can only be changed by 'event post' and 'event wait'")
     if (nd(n)%op == N_COMP) then
       if (nd(n)%rank > 0 .and. nd(nd(n)%a)%op == N_SECT) then
         i = nd(nd(n)%a)%a
@@ -4833,6 +4921,7 @@ contains
     end if
     if (nd(n)%op /= N_VAR .and. nd(n)%op /= N_ELEM .and. nd(n)%op /= N_SECT) call fail('a variable is required here')
     s = nd(n)%sym
+    nd(n)%changed = .true.
     if (sy(s)%pointer .and. .not. in_pure()) return          ! its target changes, not the pointer
     if (nd(n)%bind /= 0) then
       call check_definable(nd(n)%bind)
@@ -5576,7 +5665,7 @@ contains
       n = mk_log(.true.)
     case ('compiler_version', 'compiler_options')
       if (nm == 'compiler_version') then
-        n = string_node('enfor 1.2.0')
+        n = string_node('enfor 1.3.0')
       else
         n = string_node(trim(option_text))
       end if

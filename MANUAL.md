@@ -6,7 +6,7 @@ x86-64、ARM 64ビット（AArch64）、RISC-V 64ビットのLinuxプログラ�
 
 ## 使い方
 
-    enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4 | -esp32s31 | -rv32linux | -wasm] [-o out.exe] [-check] [-O0 | -avx2] [-fast] [-gpu] [-parallel] [-stack kbytes] [-notraceback] [-v] file.f90 ... または @一覧 [name.dll | name.so | name.dylib ...]
+    enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4 | -esp32s31 | -rv32linux | -wasm] [-o out.exe] [-check] [-O0 | -avx2] [-fast] [-gpu] [-parallel] [-images n] [-stack kbytes] [-notraceback] [-v] file.f90 ... または @一覧 [name.dll | name.so | name.dylib ...]
 
 - 指定なしで64ビットWindows用、`-32`で32ビットWindows用、`-dos`でDOS用のEXEを出力。`-linux`で64ビットLinux（x86-64）用の実行ファイルを出力。
   Linux上のコンパイラは、指定なしでLinux用を出力する（Windows用は`-win`）
@@ -27,6 +27,7 @@ x86-64、ARM 64ビット（AArch64）、RISC-V 64ビットのLinuxプログラ�
   「実行時エラーの場所」を参照）。ほかの対象の`-fast`では表を入れる
 - `-gpu`   `do concurrent`をGPUでも計算できるようにする（64ビット版のみ。「GPUで計算する」を参照）
 - `-parallel` `do concurrent`を複数のCPUコアで計算する（64ビット版のみ。「複数のコアで計算する」を参照）
+- `-images n` coarrayの像の数（1〜64、指定がなければ4。「coarray」を参照）
 - `-stack` スタックの大きさ（既定1024KB）
 - `-notraceback` 実行時エラーのときに呼び出しの経過を示すための表を入れない（「実行時エラーの場所」を参照）
 - `-v`     コード・データの大きさと、翻訳にかかった時間も表示
@@ -445,6 +446,50 @@ i = MessageBox(c_null_ptr, 'Hello from Fortran' // c_null_char, 'enfor' // c_nul
   実行時に決まる手続きの呼出し、`final`のある型を使うプログラムの手続きの呼出し
 - 手続きの局所変数がスタックの残りの半分より大きいときも、1つのコアで計算する（既定では約500KB。大きい配列は`allocatable`にするか、`-stack`で増やす）
 - `-gpu`と一緒に使える。GPUで計算できない`do concurrent`を複数のコアで計算する。`-check`を付けると、すべて1つのコアで検査する
+
+## coarray（64ビットのWindows用、Linux用（x86-64）、macOS用）
+
+    enfor samples\co_heat.f90
+    set ENFOR_IMAGES=6
+    co_heat
+
+coarrayを1台の機械で学ぶためのものです。速くするためのものではありません。像（image）は1つずつ別のプロセスで、coarrayだけを共有します。
+**動くのはいつも1つの像だけ**で、像が待ち合わせる所と、ときどき`[k]`で別の像を参照する前とで、次に動く像をくじで決めます。
+同じ種（seed）なら毎回同じ順に動き、種を変えると順番が変わります。`sync all`を忘れたプログラムは、種によって結果が変わります。
+
+- 像の数：`-images n`か、実行時の環境変数`ENFOR_IMAGES`（1〜64）。1なら普通のプログラムとして動く
+- 種：環境変数`ENFOR_SEED`（指定がなければ1）。0なら毎回違う種を選び、その値を標準エラー出力に出す。像が誤りで止まったときも、同じ実行を繰り返すための値を出す
+- 全部の像が待ったままになると、どの像がどの行で何を待っているかを示して終わる（終了した像も示す）
+- **同期の忘れを見つける**：`-check`を付けて翻訳すると、2つの像が同じ要素を使い（少なくとも一方は書込み）、その間に同期がないとき、両方の行を示す。
+  計算は最後まで続け、1つでもあれば終了コードは1。その実行の結果がたまたま正しくても、種が違っても見つかる：
+
+      No sync between two accesses to t(6)[3]:
+        image 3 writes it in co_wrong.f90:19
+        image 4 reads it in co_wrong.f90:16
+
+  - 同じ行の組は1度だけ、20組まで。派生型は成分ごとに区別する。`sync all`、`sync images`、`critical`、イベントの順序を考える
+  - 調べないもの：ベクトル添字の部分配列、`target`のcoarrayをポインターで使うとき、手続きに渡した仮引数の使用（呼び出した行で使ったものとして調べる）。
+    実行されなかった行の誤りは見つからない。4の倍数でない長さの文字列は、隣の要素との区別のために一部を見ない
+  - coarray 1語（4バイト）ごとに8×(像の数+1)バイトの記録を使う（合わせて4 GBを超えるときは調べない）
+- 使えるもの：`real :: t(0:9)[*]`、`codimension[*]`、初期値、数値・論理・文字と、割付け成分・ポインター成分のない派生型、
+  `t(i)[k]`、`t(2:5)[k]`、`t[k]`、`p[k]%x`（代入の左辺にも書ける）、`this_image()`、`num_images()`、`sync all`、`sync images`、`sync memory`、`critical`
+- イベント：`use, intrinsic :: iso_fortran_env, only: event_type`として`type(event_type) :: e[*]`、`event post (e[k])`、
+  `event wait (e)`、`event wait (e, until_count=n)`、`call event_query(e, count)`。`post`は待たずに先へ進み、値が要る像だけが`wait`で待つ。
+  `post`の前にした仕事は、それを受け取った`wait`のあとでは済んでいる。`event_query`は数を調べるだけで、順序を作らない。
+  見本`samples\co_event.f90`は、`co_heat.f90`のループから`sync all`をなくしたもの
+- **アトミック（`atomic_add`など）と`notify`（Fortran 2023）は入れていない。** どちらも区間（segment）の順序を作らないので、ほかのデータが届いたことの保証にはならない。
+  この版は、いつ何が届いているかを学び、`-check`で確かめるためのものなので、順序を作る`sync`、`critical`、イベントに絞った。
+  合計や最大値には`co_sum`などを使う
+- 集団操作：`co_sum(a)`、`co_max(a)`、`co_min(a)`（`result_image=`も使える）、`co_broadcast(a, source_image)`。スカラーと3次元までの配列。
+  `co_max`と`co_min`は整数と実数、`co_sum`は複素数も、`co_broadcast`は論理と文字（1次元まで）も。加える順番は種で決まるので、
+  実数の和は、種によって最後の桁が変わることがある。規格どおり、集団操作は同期ではない（`-check`でも`sync`の代わりとは見なさない）
+- 置ける場所：主プログラム、モジュール、手続き（`save`か初期値が必要）
+- まだないもの：割付けcoarray、引数のcoarray、`[*]`以外の余次元、`co_reduce`、`stat=`、チーム、`lock`、`do concurrent`の中の`[k]`
+- 像の1つが0以外の終了コードで終わると、ほかの像も止める（`stop 1`も同じ）
+- 標準入力は像1だけで読むこと（検査はしない）
+- `-mac`では、`do concurrent`のあるプログラムを`-gpu`と一緒には翻訳できない（プロセスを分けたあとのMetalは使えないおそれがあるため）
+- ほかの出力先（`-arm64`、`-riscv64`、`-wasm`など）では像は1つだけで、翻訳時に警告する。32ビットとDOSでは使えない
+- 実現方法：`lib\f_coarray.f90`。coarrayは自分の部分を指すポインター配列になり、もう1つ、像の番号を最後の次元に持つ配列を使って`[k]`を読む
 
 ## Linux用（-linux、x86-64のみ）
 
@@ -982,6 +1027,7 @@ DOSBoxはx87を倍精度で近似しているので、`mod`、`exp`、`sin`な�
     lib\r_mem.f90   配列の割付け、派生型の複製・解放・終了処理、文字列の検索、エラー終了、コマンド引数
     lib\f_intrinsics.f90 追加の組込み手続き。文面のまま`m_blob.f90`に入れ、使うものだけをプログラムと一緒に翻訳する
     lib\f_par.f90    -parallelのスレッドとreduceのまとめ　　rt\par64.asm  スレッドごとに手続きのフレームの写しで繰返しを実行する
+    lib\f_coarray.f90 coarrayの像（プロセスの起動、共有メモリー、順番、待ち合わせ）
     lib\f_gpu.f90    GPUの起動（Vulkan）と、GPU用の単精度の初等関数。係数はlib\gpugen.pyで作る
     lib\f_metal.f90  GPUの起動（Metal）。大きな割付けをGPUに貸す
     lib\specgen.py  その係数を作る計算（ビルドには不要）

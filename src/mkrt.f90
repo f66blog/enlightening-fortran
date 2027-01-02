@@ -41,6 +41,7 @@ program mkrt
   call source('../lib/f_gpu.f90')
   call source('../lib/f_webgpu.f90')
   call source('../lib/f_par.f90')
+  call source('../lib/f_coarray.f90')
   call source('../lib/f_metal.f90')
   call all_sources()
   write(u,'(a)') 'end module m_blob'

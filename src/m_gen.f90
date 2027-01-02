@@ -14,6 +14,8 @@ module m_gen
   integer :: fmax = 0                     ! high-water mark
   integer :: fdepth = 0                   ! x87 registers holding pending operands
   logical :: opt_check = .false.
+  integer :: co_note = 0                   ! label of co_access in lib/f_coarray.f90
+  integer :: part_first = 0, part_bytes = 0          ! see note_component
   integer :: check_line = 0
   ! temporary strings live on the string stack of the runtime library; its pointer is
   ! reset to the value in frame word strmark by loops and to exitmark at the end of a procedure
@@ -304,12 +306,81 @@ contains
 
   ! ---------------------------------------------------------------- addresses
   ! operand of a variable or array element; uses EAX (index) and ECX (base)
+  ! Coarrays with -check: lib/f_coarray.f90 gets every access, to find accesses of two images without a sync between them.
+  ! A component: the part of the object that is used
+  subroutine note_component(n)
+    integer, intent(in) :: n
+    if (.not. opt_check) return
+    if (part_bytes == 0) then
+      part_first = 0
+      part_bytes = 1
+      if (nd(n)%ty == TY_DER) then
+        part_bytes = td(nd(n)%kd)%size
+      else if (nd(n)%ty == TY_CHR) then
+        part_bytes = max(1, nd(n)%clen)
+      else
+        part_bytes = merge(2, 1, nd(n)%ty == TY_CPX) * nd(n)%kd
+      end if
+    end if
+    part_first = part_first + nd(n)%ival
+  end subroutine note_component
+
+  integer function access_info(n, first, bytes) result(at)           ! data words: first byte, bytes, line (< 0: changed), rank
+    integer, intent(in) :: n, first, bytes
+    call data_align(8)
+    at = ndata
+    call data_int(merge(first, 0, bytes > 0))
+    call data_int(merge(bytes, max(1, esize(nd(n)%sym)), bytes > 0))
+    call data_int(merge(-check_line, check_line, nd(n)%changed))
+    call data_int(nd(n)%rank)
+  end function access_info
+
+  logical function noted(n)
+    integer, intent(in) :: n
+    noted = .false.
+    if (.not. opt_check .or. co_note == 0) return
+    noted = sy(nd(n)%sym)%co /= 0 .or. sy(nd(n)%sym)%images
+    if (noted) noted = .not. is_event(sy(nd(n)%sym)%ty, sy(nd(n)%sym)%kd)
+  end function noted
+
+  subroutine note_element(n, o, first, bytes)        ! of a scalar or an array element at o, which changes
+    integer, intent(in) :: n, first, bytes
+    type(opnd), intent(inout) :: o
+    integer :: t
+    type(opnd) :: q
+    if (.not. noted(n)) return
+    t = temp(PAIR)
+    call lea(EAX, o)
+    call store_word(EAX, frame(t))
+    q%seg = SEG_DATA
+    q%disp = access_info(n, first, bytes)
+    call push_op(q)
+    call push_op(frame(t))
+    call calllab(co_note)
+    call drop_arguments(2 * WORD)
+    call load_word(ECX, frame(t))
+    o = through(frame(t), 0)
+  end subroutine note_element
+
+  subroutine note_array(n, d, first, bytes)          ! with the descriptor d in the frame
+    integer, intent(in) :: n, d, first, bytes
+    type(opnd) :: q
+    if (.not. noted(n)) return
+    q%seg = SEG_DATA
+    q%disp = access_info(n, first, bytes)
+    call push_op(q)
+    call push_op(frame(d))
+    call calllab(co_note)
+    call drop_arguments(2 * WORD)
+  end subroutine note_array
+
   recursive subroutine gen_addr(n, o)
     integer, intent(in) :: n
     type(opnd), intent(out) :: o
     integer :: s, r, d, k, i, es, off, stride
     integer :: ix(MAXRANK), c(MAXRANK)
     logical :: dynamic
+    integer :: first, bytes
     if (nd(n)%ty == TY_CPX) then          ! values of expressions are put into a temporary
       select case (nd(n)%op)
       case (N_VAR, N_ELEM, N_CUR, N_TMP, N_COMP, N_PTR, N_PAREN)
@@ -323,6 +394,7 @@ contains
     end if
     select case (nd(n)%op)
     case (N_COMP)
+      call note_component(n)
       call gen_addr(nd(n)%a, o)
       o%disp = o%disp + nd(n)%ival
       return
@@ -358,11 +430,15 @@ contains
         end if
       end if
     end if
+    first = part_first                    ! of the object; the subscripts may have other components
+    bytes = part_bytes
+    part_bytes = 0
     call bind_node(n)
     s = nd(n)%sym
     if (nd(n)%op == N_VAR) then
       if (sy(s)%rank == 0) call need_allocated(s)
       o = base_op(s)
+      if (sy(s)%rank == 0) call note_element(n, o, first, bytes)
       return
     end if
     if (nd(n)%op == N_TMP) then
@@ -392,6 +468,7 @@ contains
     end if
     if (has_desc(s)) then
       call gen_desc_addr(n, o)
+      if (nd(n)%op == N_ELEM) call note_element(n, o, first, bytes)
       return
     end if
     r = sy(s)%rank
@@ -1431,8 +1508,7 @@ contains
       case (N_SUB); ext = F_SUB
       case default; ext = F_DIV
       end select
-      if (nd(b)%op == N_RCON .or. nd(b)%op == N_VAR .or. nd(b)%op == N_CUR .or. &
-          nd(b)%op == N_TMP .or. ((nd(b)%op == N_ELEM .or. nd(b)%op == N_COMP) .and. .not. nd(b)%call)) then
+      if (.not. nd(b)%call .and. any(nd(b)%op == [N_RCON, N_VAR, N_CUR, N_TMP, N_ELEM, N_COMP])) then
         call gen_real(a, .true.)
         if (nd(b)%op == N_RCON) then
           o = real_const(b)
@@ -2632,6 +2708,7 @@ contains
         if (nd(n)%op == N_VAR) then
           call bind_node(n)
           if (sy(k)%ashape) call need_allocated(nd(n)%sym)
+          if (noted(n)) d = arr_desc(n, c, .false.)
           call gen_desc(nd(n)%sym)
         else
           call lea(EAX, frame(d))
@@ -5451,6 +5528,7 @@ contains
           return
         end if
       end if
+      if (nd(l)%op == N_VAR) simple = simple .and. .not. noted(l)
       if (simple) then
         call gen_int(r)
         call gen_addr(l, o)
@@ -5781,11 +5859,15 @@ contains
     integer, intent(in) :: n
     type(nest_t), intent(inout) :: c
     logical, intent(in) :: contig
-    integer :: s, k, q, p
+    integer :: s, k, q, p, first, bytes
     d = 0
+    first = part_first
+    bytes = part_bytes
+    if (nd(n)%op /= N_COMP) part_bytes = 0
     select case (nd(n)%op)
     case (N_COMP)                         ! component of all elements
       if (.not. contig) then
+        call note_component(n)
         d = arr_desc(nd(n)%a, c, .false.)
         if (nd(n)%ival /= 0) then
           if (any(c%heap(1:c%nheap) == d)) then            ! its address is needed to free the temporary array
@@ -5811,6 +5893,7 @@ contains
           call lea(EDI, frame(d))
           call load_imm(ECX, 2 + 3 * sy(s)%rank)
           call copy_words()
+          call note_array(n, d, first, bytes)
         else
           d = build_desc(s)
         end if
@@ -5822,6 +5905,7 @@ contains
     case (N_SECT)
       if (.not. contig .and. .not. has_vector(n)) then
         d = section_desc(n, nd(n)%rank)
+        call note_array(n, d, first, bytes)
         return
       end if
     case (N_ARRC)

@@ -2,7 +2,7 @@
 
 An essential, turbo-fast subset of modern Fortran. The compiler, `enfor`, is written in that subset and compiles itself.
 
-モダンFortranだけのサブセットと、そのコンパイラ`enfor`です。Fortranで書かれていて、自分自身（約7万2千行）を数秒で翻訳できます。
+モダンFortranだけのサブセットと、そのコンパイラ`enfor`です。Fortranで書かれていて、自分自身（約7万4千行）を数秒で翻訳できます。
 アセンブラもリンカもランタイムライブラリも使わず、実行ファイルを直接書き出します。
 
 **ブラウザで試せます：<https://f66blog.github.io/enlightening-fortran/>**
@@ -31,11 +31,26 @@ assembler, a linker or a runtime library. The manual is in Japanese; the comment
 | `-rv32linux` | Linux（RISC-V 32ビット）。浮動小数点の命令を使わない |
 
 - `do concurrent`のループは、複数のコア（`-parallel`）やGPU（`-gpu`）で計算できます
+- coarrayを1台の機械で試せます（64ビットのWindows、x86-64のLinux、macOS）。像の動く順番は種で決まり、同じ実行を繰り返せます
 - Fortran 2023の、度で測る三角関数（`sind`など）と半回転で測る三角関数（`sinpi`など）があります。`sind(30.0d0)`はちょうど0.5です
 - 計算結果は、どの対象でも最後の桁まで同じになるように作っています（`-fast`、GPU、32ビットの一部を除く）
 - CのAPIやライブラリは`bind(c)`で呼べます
 - 実行時エラーで止まったときは、呼び出しの経過（traceback）を示します。指定は要らず、正常に動く間の速さも変わりません
   （WebAssemblyでは、小さな手続きを非常に多く呼ぶプログラムが少し遅くなります。`-fast`では入れません）
+
+### coarrayを1台の機械で試す
+
+    enfor -check samples/co_wrong.f90
+
+`-check`を付けると、`sync`の忘れを、両方の行を示して教えます。計算の結果がたまたま正しくても見つかります。
+
+    No sync between two accesses to t(6)[3]:
+      image 3 writes it in co_wrong.f90:19
+      image 4 reads it in co_wrong.f90:16
+
+学ぶためのもので、速くするためのものではありません。像（image）は一度に1つだけ動き、次に動く像は種（`ENFOR_SEED`）で決まります。
+像の数は`ENFOR_IMAGES`で変えられます。全部の像が待ったままになると、どの像がどの行で待っているかを示して終わります。
+`sync all`、`sync images`、`critical`、イベント（`event post`、`event wait`）、`co_sum`、`co_max`、`co_min`、`co_broadcast`が使えます。割付けcoarrayはまだありません。
 
 ### traceback
 

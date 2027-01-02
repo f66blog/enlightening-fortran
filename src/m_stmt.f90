@@ -67,6 +67,10 @@ module m_stmt
   logical, public :: opt_parallel = .false.                ! option -parallel
   logical :: types_closed = .false.        ! no new types with parameters, see find_types
   integer :: nesting = 0                   ! of their definitions
+  integer, public :: opt_images = 4        ! option -images
+  integer :: co_first = 0, co_last = 0     ! list of the coarrays, see declare_coarray
+  integer(i8) :: co_bytes = 0              ! of one image
+  integer :: critical_line = 0             ! of the critical construct around this statement
   integer :: par_start = 0                 ! label of run_parallel in lib/f_par.f90
   integer :: par_code = 0                  ! label of the code of rt/par64.asm
   type :: par_t                            ! do concurrent on several processors, see m_par
@@ -179,6 +183,8 @@ contains
       par_start = pr(sy(find_in('run_parallel', p))%proc)%label
       par_code = newlabel()
     end if
+    co_scope = find_module('enfor_coarray')
+    if (co_scope /= 0) co_image = find_in('co_image', co_scope)
     p = find_module('iso_c_binding')
     if (p /= 0) then
       c_ptr_type = sy(find_in('c_ptr', p))%kd
@@ -1217,6 +1223,7 @@ contains
       call enter_scope(pr(p)%scope, pr(p)%line)
     else
       call save_mark(strmark)
+      if (co_scope /= 0) call start_images()
       call create_static()
     end if
     body_start = ip
@@ -1795,7 +1802,7 @@ contains
     if (tk_type(ip) /= T_NAME) return
     q = ip + 1
     do while (tk_type(q) == T_OP)
-      if (tk_text(q) == '(') then
+      if (tk_text(q) == '(' .or. tk_text(q) == '[') then
         q = match_paren(q) + 1
       else if (tk_text(q) == '%') then
         q = q + 2
@@ -2836,6 +2843,10 @@ contains
       end if
       call add_use(us(i)%name, us(i)%sym)
     end do
+    if (m == 1 .and. co_scope /= 0) then
+      if (program_uses('event_type') .and. .not. any(renamed(1:n) == 'event_type')) &
+        call add_use('event_type', find_in('event_type', co_scope))
+    end if
     call expect_eos()
   end subroutine use_stmt
 
@@ -2874,6 +2885,10 @@ contains
     character(len=*), intent(in) :: loc, name
     integer, intent(in) :: m
     integer :: i, s, t, last
+    if (m == 1 .and. name == 'event_type' .and. co_scope /= 0) then
+      call add_use(loc, find_in(name, co_scope))
+      return
+    end if
     s = public_name(m, name)
     call add_use(loc, s)
     if (generic_of(s) == 0) return
@@ -4074,12 +4089,13 @@ contains
   subroutine declaration()
     integer :: ty, kd, clen, intent, s, n, access, lenn, lens
     character(len=200) :: given
-    logical :: isparam, saved, init, prot, isalloc, isopt, isptr, istarget, poly, byvalue, typegen, rankgen, known, ranked
+    logical :: isparam, saved, init, prot, isalloc, isopt, isptr, istarget, poly, byvalue, typegen, rankgen, known, ranked, cdim, co
     type(symbol) :: dimattr, shape
     character(len=NAMELEN) :: nm
     typegen = .false.
     rankgen = .false.
     ranked = .false.
+    cdim = .false.
     known = .false.
     class_ok = .true.
     if (in_generic()) call generic_type(ty, kd, clen, typegen, known)
@@ -4116,6 +4132,9 @@ contains
         if (nm == 'public') access = 1
         if (nm == 'private') access = 2
         if (nm == 'protected') prot = .true.
+      case ('codimension')
+        call image_dimension()
+        cdim = .true.
       case ('dimension')
         if (ranked) call fail("'rank' and 'dimension' exclude each other")
         call expect('(')
@@ -4153,6 +4172,11 @@ contains
       shape = dimattr
       if (ranked .and. is_op('(')) call fail('the attribute rank gives the dimensions already')
       if (accept('(')) call array_spec(shape)
+      co = cdim
+      if (is_op('[')) then
+        call image_dimension()
+        co = .true.
+      end if
       if (is_op('*') .and. ty == TY_CHR) call fail('use character(len=...) :: name')
       s = find_in(nm, curscope)
       if (s /= 0) then
@@ -4303,6 +4327,8 @@ contains
           do n = 1, total_size(s)
             call emit_default(kd)
           end do
+        else if (co) then                  ! in the common memory
+          sy(s)%store = S_BSS
         else if ((sc(owner(curscope))%kind /= SC_PROC .and. (main_locals == 0 .or. n > LARGE)) .or. sy(s)%keep) then
           sy(s)%store = S_BSS
           sy(s)%addr = bss_alloc(n)
@@ -4312,11 +4338,289 @@ contains
         end if
       end if
       if (ty == TY_DER) call check_lengths(s, isparam)
+      if (co) then
+        call declare_coarray(s, given, init)
+      else if (is_event(ty, kd) .and. .not. (library .or. in_library)) then
+        call fail("a variable of event_type must be a coarray: '" // trim(sy(s)%name) // "'")
+      end if
       if (.not. accept(',')) exit
       if (typegen .or. rankgen) call fail('only one argument can be declared here; use typeof for others of the same type')
     end do
     call expect_eos()
   end subroutine declaration
+
+  ! ---------------------------------------------------------------- coarrays
+  ! The symbol of a coarray t becomes a pointer array, whose target is the part of this image in the common memory. The
+  ! symbol t[] stands for the parts of all images: a pointer array with one more dimension, for the image. Both get their
+  ! descriptors at the start of the main program, see lib/f_coarray.f90
+  subroutine image_dimension()             ! [*]
+    call expect('[')
+    if (.not. (is_op('*') .and. tk_type(ip+1) == T_OP .and. tk_text(ip+1) == ']')) &
+      call fail('only [*] is supported for coarrays yet')
+    ip = ip + 2
+  end subroutine image_dimension
+
+  subroutine declare_coarray(s, given, init)
+    integer, intent(in) :: s
+    character(len=*), intent(in) :: given
+    logical, intent(in) :: init
+    character(len=NAMELEN) :: nm
+    integer :: a, k, info, first, n
+    integer(i8) :: bytes
+    nm = sy(s)%name
+    if (sy(s)%isdummy .or. sy(s)%isresult) call fail("coarrays as arguments are not supported yet: '" // trim(nm) // "'")
+    if (sy(s)%alloc) call fail("allocatable coarrays are not supported yet: '" // trim(nm) // "'")
+    if (sy(s)%pointer) call fail("the coarray '" // trim(nm) // "' cannot be a pointer")
+    if (sy(s)%cls == C_PARAM) call fail("the constant '" // trim(nm) // "' cannot be a coarray")
+    if (sc(curscope)%kind == SC_PROC .and. index(given, ' save ') == 0 .and. .not. init) &
+      call fail("the coarray '" // trim(nm) // "' in a procedure needs the attribute save")
+    if (sc(curscope)%kind == SC_BLOCK .or. types_closed .or. in_generic()) &
+      call fail("a coarray cannot be declared here: '" // trim(nm) // "'")
+    if (sy(s)%ty == TY_DER) then
+      if (td(sy(s)%kd)%has_word .or. td(sy(s)%kd)%has_final) &
+        call fail("coarrays with allocatable, pointer or class components or finalization are not supported yet: '" // &
+                  trim(nm) // "'")
+    end if
+    n = sy(s)%rank
+    if (n == MAXRANK) call fail("there are too many dimensions in the coarray '" // trim(nm) // "'")
+    bytes = esize(s) * int(total_size(s), kind=i8)
+    first = -1
+    if (sy(s)%store == S_DATA) first = sy(s)%addr
+    call data_align(8)
+    info = ndata
+    call data_long(co_bytes)
+    call data_long(bytes)
+    call data_long(int(n, kind=i8))
+    call data_long(int(esize(s), kind=i8))
+    call data_long(merge(1_i8, 0_i8, first >= 0))
+    do k = 1, n
+      call data_long(int(sy(s)%lb(k), kind=i8))
+      call data_long(int(sy(s)%ext(k), kind=i8))
+    end do
+    call data_long(int(len_trim(nm), kind=i8))
+    do k = 1, 64                           ! for messages
+      call data_byte(merge(nm(min(k, len(nm)):min(k, len(nm))), ' ', k <= len_trim(nm)))
+    end do
+    co_bytes = co_bytes + (bytes + 63) / 64 * 64
+    a = new_symbol(trim(nm(1:NAMELEN-2)) // '[]', C_VAR)
+    k = sy(a)%prevsym
+    sy(a) = sy(s)
+    sy(a)%prevsym = k
+    sy(a)%name = trim(nm(1:NAMELEN-2)) // '[]'
+    sy(a)%images = .true.
+    sy(a)%rank = n + 1
+    sy(s)%co = a
+    call make_pointer(s)
+    call make_pointer(a)
+    sy(a)%ival = info
+    sy(a)%value = 0
+    sy(a)%initial = first
+    sy(a)%comp = s
+    sy(a)%nextcomp = 0
+    if (co_last == 0) then
+      co_first = a
+    else
+      sy(co_last)%nextcomp = a
+    end if
+    co_last = a
+  end subroutine declare_coarray
+
+  subroutine make_pointer(s)
+    integer, intent(in) :: s
+    sy(s)%pointer = .true.
+    sy(s)%deferred = sy(s)%rank > 0
+    sy(s)%constshape = .false.
+    sy(s)%keep = .true.
+    sy(s)%lb = 1
+    sy(s)%ext = 0
+    sy(s)%lbn = 0
+    sy(s)%ubn = 0
+    sy(s)%store = S_BSS
+    sy(s)%addr = bss_alloc(desc_bytes(s))
+    sy(s)%defined = .true.
+  end subroutine make_pointer
+
+  subroutine data_long(v)
+    integer(i8), intent(in) :: v
+    integer :: w(2)
+    w = transfer(v, w)
+    call data_int(w(1))
+    call data_int(w(2))
+  end subroutine data_long
+
+  integer function co_label(name)          ! a procedure of lib/f_coarray.f90
+    character(len=*), intent(in) :: name
+    co_label = pr(sy(find_in(name, co_scope))%proc)%label
+  end function co_label
+
+  type(opnd) function static_op(seg, at)
+    integer, intent(in) :: seg, at
+    type(opnd) :: o
+    o%seg = seg
+    o%disp = at
+    static_op = o
+  end function static_op
+
+  subroutine start_images()                ! the first thing that the main program does
+    integer :: a, at, names, n, k
+    character(len=256) :: file
+    call data_align(8)
+    names = ndata                          ! of the source files, for messages
+    n = 0
+    do
+      file = source_name((n + 1) * LINEBASE)
+      if (file == ' ') exit
+      file = file(max(index(file, '/', back=.true.), index(file, achar(92), back=.true.))+1:)
+      do k = 1, 40
+        call data_byte(file(k:k))
+      end do
+      n = n + 1
+      if (n == 500) exit
+    end do
+    call data_align(8)
+    at = ndata
+    call data_long(co_bytes)
+    call data_int(opt_images)
+    call data_int(0)
+    call data_int(n)
+    call data_int(merge(1, 0, opt_check))
+    if (opt_check) co_note = co_label('co_access')
+    call push_op(static_op(SEG_DATA, at + 20))
+    call push_op(static_op(SEG_DATA, at + 16))
+    call load_imm(EAX, 40)                 ! the length of the strings
+    call push(EAX)
+    call push_op(static_op(SEG_DATA, names))
+    call push_op(static_op(SEG_DATA, at + 8))
+    call push_op(static_op(SEG_DATA, at))
+    call calllab(co_label('co_start'))
+    call drop_arguments(6 * WORD)
+    a = co_first
+    do while (a /= 0)
+      call push_op(static_op(SEG_DATA, merge(sy(a)%initial, sy(a)%ival, sy(a)%initial >= 0)))
+      call push_op(static_op(SEG_DATA, sy(a)%ival))
+      call push_op(static_op(SEG_BSS, sy(a)%addr))
+      call push_op(static_op(SEG_BSS, sy(sy(a)%comp)%addr))
+      call calllab(co_label('co_declare'))
+      call drop_arguments(4 * WORD)
+      a = sy(a)%nextcomp
+    end do
+    call push_op(static_op(SEG_DATA, at + 12))
+    call calllab(co_label('co_sync_all'))  ! line 0: the start
+    call drop_arguments(WORD)
+  end subroutine start_images
+
+  subroutine co_call(name, n, a)           ! call name(a, line) or call name(line) or call name()
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: n, a            ! number of arguments; 0 or the first one
+    integer :: args(MAXARG), s, first
+    character(len=NAMELEN) :: kws(MAXARG)
+    s = find_in(name, co_scope)
+    kws = ' '
+    args = 0
+    if (a /= 0) args(1) = a
+    if (n > 0) args(n) = mk_int(check_line)
+    call bind_args(sy(s)%proc, args, kws, n, first)
+    call gen_call(s, first, 0)
+  end subroutine co_call
+
+  recursive subroutine sync_stmt()         ! ip is behind sync
+    character(len=NAMELEN) :: what
+    integer :: a
+    what = get_name()
+    if (in_pure()) call fail("'sync' is not possible in a pure procedure")
+    if (conc_depth > 0) call fail("'sync' is not possible inside do concurrent")
+    if (critical_line > 0) call fail("'sync' is not possible inside critical")
+    select case (what)
+    case ('all', 'memory')
+      if (accept('(')) then
+        if (.not. accept(')')) call fail("'stat=' and 'errmsg=' are not supported here yet")
+      end if
+      if (what == 'all') then
+        call co_call('co_sync_all', 1, 0)
+      else
+        call co_call('co_sync_memory', 0, 0)
+      end if
+    case ('images')
+      call expect('(')
+      if (accept('*')) then
+        a = mk_int(0)
+      else
+        a = expr()
+        if (nd(a)%ty /= TY_INT .or. nd(a)%rank > 1) &
+          call fail('the number of an image or an integer array of rank 1 is expected')
+        if (nd(a)%kd /= 4) a = convert(a, TY_INT, 4)
+      end if
+      if (is_op(',')) call fail("'stat=' and 'errmsg=' are not supported here yet")
+      call expect(')')
+      if (nd(a)%rank > 0) then
+        call co_call('co_sync_set', 2, a)
+      else
+        call co_call('co_sync_one', 2, a)
+      end if
+    case default
+      call fail("sync all, sync images or sync memory expected")
+    end select
+  end subroutine sync_stmt
+
+  recursive subroutine event_stmt()        ! event post (ev[k]), event wait (ev [, until_count=n]); ip is behind event
+    character(len=NAMELEN) :: what, kws(MAXARG)
+    integer :: args(MAXARG), s, first, n
+    what = get_name()
+    if (in_pure()) call fail("'event " // trim(what) // "' is not possible in a pure procedure")
+    if (conc_depth > 0) call fail("'event " // trim(what) // "' is not possible inside do concurrent")
+    if (critical_line > 0) call fail("'event " // trim(what) // "' is not possible inside critical")
+    call expect('(')
+    args = 0
+    kws = ' '
+    args(1) = expr()
+    if (.not. is_event(nd(args(1))%ty, nd(args(1))%kd) .or. nd(args(1))%rank > 0) &
+      call fail('a scalar variable of event_type is expected')
+    n = 1
+    if (what == 'wait') then
+      if (sy(nd(args(1))%sym)%images) call fail("'event wait' is only possible for an event of this image")
+      n = 3
+      args(2) = mk_int(1)
+      if (is_op(',') .and. tk_text(ip+1) == 'until_count') then
+        ip = ip + 2
+        call expect('=')
+        args(2) = expr()
+        if (nd(args(2))%ty /= TY_INT .or. nd(args(2))%rank > 0) call fail('a scalar integer is expected')
+        if (nd(args(2))%kd /= 4) args(2) = convert(args(2), TY_INT, 4)
+      end if
+      args(3) = mk_int(check_line)
+    end if
+    if (is_op(',')) call fail("'stat=' and 'errmsg=' are not supported here yet")
+    call expect(')')
+    s = find_in('co_' // trim(what), co_scope)
+    in_event = .true.
+    call bind_args(sy(s)%proc, args, kws, n, first)
+    in_event = .false.
+    call gen_call(s, first, 0)
+  end subroutine event_stmt
+
+  recursive subroutine critical_stmt(name, line)           ! critical ... end critical: one image after the other
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: line
+    integer :: outside
+    ip = ip + 1
+    if (accept('(')) then
+      if (.not. accept(')')) call fail("'stat=' and 'errmsg=' are not supported here yet")
+    end if
+    call expect_eos()
+    if (in_pure()) call fail("'critical' is not possible in a pure procedure")
+    if (conc_depth > 0) call fail("'critical' is not possible inside do concurrent")
+    if (critical_line > 0) call fail("there is a 'critical' construct around this one")
+    call co_call('co_enter', 1, 0)
+    critical_line = line
+    outside = first_loop
+    first_loop = nloop + 1                 ! exit and cycle cannot leave it
+    call block()
+    first_loop = outside
+    critical_line = 0
+    call set_line(tk_line(ip))
+    call co_call('co_leave', 0, 0)
+    call end_construct('critical', name, line)
+  end subroutine critical_stmt
 
   subroutine check_lengths(s, isparam)     ! the length parameters of the variable s
     integer, intent(in) :: s
@@ -4797,8 +5101,9 @@ contains
       name = get_name()
       ip = ip + 1
       if (.not. (is_name('do') .or. is_name('if') .or. is_name('select') .or. is_name('selectcase') .or. &
-                is_name('block') .or. is_name('associate') .or. is_name('where') .or. is_name('forall'))) &
-        call fail('only do, if, select case, block, associate, where and forall can be named')
+                is_name('block') .or. is_name('associate') .or. is_name('where') .or. is_name('forall') .or. &
+                is_name('critical'))) &
+        call fail('only do, if, select case, block, associate, critical, where and forall can be named')
     end if
     call note_statement()
     in_loop = (in_loop .and. inline_depth > 0) .or. any(loops(1:nloop)%kind == C_LOOP) .or. any(loops(1:nloop)%kind == C_CONC)
@@ -4818,6 +5123,8 @@ contains
       call do_stmt(name, line)
     else if (is_name('block') .and. tk_type(ip+1) == T_EOS) then
       call block_stmt(name, line)
+    else if (is_name('critical') .and. co_scope /= 0) then
+      call critical_stmt(name, line)
     else if (is_name('associate') .and. tk_text(ip+1) == '(') then
       call associate_stmt(name, line)
     else if (is_name('select') .or. is_name('selectcase')) then
@@ -4861,9 +5168,19 @@ contains
     nm = get_name()
     select case (nm)
     case ('print')
+      in_transfer = .true.
       call print_stmt()
+      in_transfer = .false.
     case ('write', 'read')
+      in_transfer = .true.
       call transfer_stmt(nm == 'read')
+      in_transfer = .false.
+    case ('sync')
+      if (co_scope == 0) call fail('sync all, sync images or sync memory expected')
+      call sync_stmt()
+    case ('event')
+      if (co_scope == 0 .or. .not. (is_name('post') .or. is_name('wait'))) call fail('event post or event wait expected')
+      call event_stmt()
     case ('open', 'close', 'inquire', 'rewind', 'backspace', 'endfile', 'flush')
       call file_stmt(nm)
     case ('call')
@@ -4901,6 +5218,12 @@ contains
       if (generic_of(s) /= 0) then
         if (for_dos .and. nm == 'date_and_time' .and. s == library_symbol(nm)) &
           call fail("'date_and_time' is not available in programs for DOS yet")
+        if (co_scope /= 0 .and. nm(1:3) == 'co_') then
+          if (s == library_symbol(nm)) then
+            if (critical_line > 0) call fail("'" // trim(nm) // "' is not possible inside critical")
+            call co_call('co_at', 1, 0)    ! the line, for messages
+          end if
+        end if
         call generic_call(nm)
         return
       end if
@@ -4951,6 +5274,7 @@ contains
       if (sc(owner(curscope))%kind == SC_MAIN .and. inline_depth == 0) &
         call fail("'return' is not allowed in the main program")
       if (conc_depth > 0) call fail("'return' cannot leave a do concurrent construct")
+      if (critical_line > 0 .and. inline_depth == 0) call fail("'return' cannot leave a critical construct")
       call note_return()
       if (vec_kind > 0 .and. mask_slot /= 0) then
         call vload(vec_kind, frame(mask_slot))

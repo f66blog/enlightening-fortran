@@ -3,7 +3,7 @@ module m_dll
   use m_lex, only: fail_at
   implicit none
   private
-  public :: add_dll, find_export, dll_name, find_shared, windows_function, beside, mac_library
+  public :: add_dll, find_export, dll_name, find_shared, windows_function, mac_function, beside, mac_library
   type :: dll_t
     character(len=256) :: path = ' '
     character(len=256) :: name = ' '                 ! without the folder, as it stands in the program
@@ -17,10 +17,14 @@ module m_dll
   integer :: ndll = 0
   character(len=*), parameter :: SYSTEM = 'C:' // achar(92) // 'Windows' // achar(92) // 'System32' // achar(92)
   character(len=12), parameter :: always(2) = [character(len=12) :: 'kernel32.dll', 'msvcrt.dll']
-  character(len=32), parameter :: own(14) = [character(len=32) :: 'LoadLibraryA', 'GetProcAddress', 'VirtualAlloc', &
+  character(len=32), parameter :: own(26) = [character(len=32) :: 'LoadLibraryA', 'GetProcAddress', 'VirtualAlloc', &
     'VirtualFree', 'QueryPerformanceCounter', 'QueryPerformanceFrequency', 'CreateThread', 'CreateSemaphoreA', &
     'CreateEventA', 'ReleaseSemaphore', 'WaitForSingleObject', 'GetModuleHandleA', 'GetActiveProcessorCount', &
-    'GetEnvironmentVariableA']             ! of the library, in kernel32.dll
+    'GetEnvironmentVariableA', 'CreateFileMappingA', 'CreateProcessA', 'GetCommandLineA', 'GetCurrentProcessId', &
+    'GetExitCodeProcess', 'GetModuleFileNameA', 'MapViewOfFile', 'OpenProcess', 'SetEnvironmentVariableA', 'SetEvent', &
+    'TerminateProcess', 'WaitForMultipleObjects']          ! of the library, in kernel32.dll
+  character(len=8), parameter :: own_mac(8) = [character(len=8) :: 'fork', 'waitpid', 'kill', 'pipe', 'poll', 'read', &
+    'write', 'mmap']                                 ! of the library, in libSystem
   character(len=12), parameter :: known(12) = [character(len=12) :: 'user32.dll', 'gdi32.dll', 'shell32.dll', &
     'advapi32.dll', 'winmm.dll', 'ws2_32.dll', 'ole32.dll', 'comdlg32.dll', 'comctl32.dll', 'opengl32.dll', &
     'psapi.dll', 'ucrtbase.dll']
@@ -43,6 +47,11 @@ contains
     character(len=*), intent(in) :: name
     windows_function = any(own == name)
   end function windows_function
+
+  logical function mac_function(name)                ! the same for macOS
+    character(len=*), intent(in) :: name
+    mac_function = any(own_mac == name)
+  end function mac_function
 
   ! The same for Linux. The dynamic linker will look for the name in all the libraries of the program; here is only
   ! checked if it is there, as far as the libraries can be read. k: number of the library, 0: it is one of libc or libm

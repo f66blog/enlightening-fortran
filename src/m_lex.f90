@@ -38,7 +38,8 @@ module m_lex
   logical, public :: in_library = .false., for_dos = .false., for_linux = .false., for_app = .false., for_one = .false., &
     for_wasm = .false., &
     for_x64 = .false., for_mac = .false., &
-    for_gpu = .false., for_parallel = .false.
+    for_gpu = .false., for_parallel = .false., &
+    for_images = .false.                   ! coarrays: can there be several images?
   integer :: text_at = 0                   ! last line of source_text that was read
   integer :: rep_first = 0, rep_item = 0   ! text behind !repeat, which type is it translated for?
   public :: scan_library, library_name, srcname_of, source_name, in_own_text
@@ -485,6 +486,10 @@ contains
         call load_module(module_of(word('run_parallel')))
       end if
     end if
+    if (coarray_text()) then               ! needed by the compiler itself, see m_stmt
+      if (at(module_of(word('iso_c_binding'))) == 0) call load_module(module_of(word('iso_c_binding')))
+      call load_module(module_of(word('this_image')))
+    end if
     do while (i < ntok)                    ! the modules add tokens
       i = i + 1
       if (tk_type(i) /= T_NAME .or. tk_word(i) > size(module_of)) cycle
@@ -515,6 +520,28 @@ contains
     end do
 
   contains
+
+    logical function coarray_text() result(r)        ! are there images in the program?
+      integer :: m
+      do m = 1, last - 2
+        if (tk_type(m) == T_OP) then       ! name[*]
+          if (tk_text(m) == '[' .and. tk_text(m+1) == '*' .and. tk_text(m+2) == ']') exit
+        else if (tk_type(m) == T_NAME .and. (m == 1 .or. tk_type(max(1, m-1)) == T_EOS)) then
+          if (tk_text(m) == 'sync' .and. tk_type(m+1) == T_NAME) exit
+          if (tk_text(m) == 'critical' .and. tk_type(m+1) == T_EOS) exit
+        end if
+        if (tk_type(m) == T_NAME .and. tk_text(m) == 'call' .and. any(tk_text(m+1) == &
+            [character(len=12) :: 'co_sum', 'co_max', 'co_min', 'co_broadcast'])) exit
+        if (tk_type(m) /= T_NAME .or. tk_type(m+1) /= T_OP) cycle
+        if ((tk_text(m) == 'this_image' .or. tk_text(m) == 'num_images') .and. tk_text(m+1) == '(' .and. &
+            tk_text(m+2) == ')') exit
+      end do
+      r = m <= last - 2
+      if (.not. r) return
+      if (.not. for_x64) call fail_at(tk_line(m), 'coarrays and images need a 64-bit program')
+      if (for_mac .and. for_gpu) call fail_at(tk_line(m), 'coarrays and images cannot be used together with -gpu on macOS')
+      if (.not. for_images) call warn_at(tk_line(m), 'programs for this system have only one image')
+    end function coarray_text
 
     logical function own_module(name)      ! does the program contain such a module?
       character(len=*), intent(in) :: name
@@ -569,6 +596,8 @@ contains
     call replace(ln, '$DOS', merge('.true. ', '.false.', for_dos))
     call replace(ln, '$APP', merge('.true. ', '.false.', for_app))
     call replace(ln, '$ONE', merge('.true. ', '.false.', for_one))
+    call replace(ln, '$IMAGES', merge('.true. ', '.false.', for_images))
+    call replace(ln, '$MAC', merge('.true. ', '.false.', for_mac))
     call replace(ln, '$LINUX', merge('.true. ', '.false.', for_linux))
     call replace(ln, '$IX', merge('8', '4', for_x64))      ! kind of numbers that count the elements of large arrays
     if (ln(1:1) /= '!') then

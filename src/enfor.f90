@@ -3,7 +3,7 @@
 program enfor
   use, intrinsic :: iso_fortran_env, only: compiler_options
   use m_lex, only: scan_file, scan_end, scan_library, for_dos, for_linux, for_app, for_one, for_wasm, for_x64, for_gpu, &
-    for_parallel, &
+    for_parallel, for_images, &
     for_mac, &
     source_lines
   use m_dll, only: for_arm, for_riscv, add_dll
@@ -15,7 +15,7 @@ program enfor
   use m_expr, only: folding, option_text, check_sizes
   use m_const, only: constant_value
   use m_gen, only: opt_check
-  use m_stmt, only: compile, opt_registers, opt_parallel, par_emit
+  use m_stmt, only: compile, opt_registers, opt_parallel, opt_images, par_emit
   use m_vec, only: vectorize
   use m_gpu, only: opt_gpu, gpu_always
   use m_x86, only: avx2, vector_bytes, tidy, fast, flush, fma
@@ -156,6 +156,12 @@ program enfor
       if (ios /= 0) call usage()
       if (kb < 16 .or. kb > 1000000) call usage()
       stack_bytes = kb * 1024
+    case ('-images')                       ! coarrays: how many, if the environment variable ENFOR_IMAGES is not set
+      i = i + 1
+      call get_command_argument(i, arg)
+      read(arg, *, iostat=ios) opt_images
+      if (ios /= 0) call usage()
+      if (opt_images < 1 .or. opt_images > 64) call usage()
     case default
       if (arg(1:1) == '@') then
         call read_list(arg(2:))
@@ -256,6 +262,7 @@ program enfor
   for_arm = target_arm .and. .not. target_riscv
   for_riscv = target_riscv
   for_x64 = .not. (target_dos .or. bits32)
+  for_images = for_x64 .and. .not. (target_wasm .or. (target_arm .and. .not. target_mac))
   if (.not. library) call scan_library()
   call emit_init()
   call compile(mainlab)
@@ -313,11 +320,11 @@ contains
   end subroutine read_list
 
   subroutine usage()
-    write(*,'(a)') 'enfor 1.2.0 (Enlightening Fortran)'
+    write(*,'(a)') 'enfor 1.3.0 (Enlightening Fortran)'
     write(*,'(4a)') 'usage: enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4', &
       ' | -esp32s31 | -rv32linux | -wasm] [-o out.exe]', &
       ' [-check] [-O0 | -avx2] [-fast] [-gpu]', &
-      ' [-parallel] [-stack kbytes] [-notraceback] [-v] file.f90 ... or @list [name.dll | name.so | name.dylib ...]'
+      ' [-parallel] [-images n] [-stack kbytes] [-notraceback] [-v] file.f90 ... or @list [name.dll | name.so | name.dylib ...]'
     stop 2, quiet=.true.
   end subroutine usage
 end program enfor

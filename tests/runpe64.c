@@ -35,7 +35,8 @@ static char cmdline[4096];
 static API char *GetCommandLineA(void) { return cmdline; }
 static u32 heapnow, heapmax;
 static int live;   /* blocks not freed; shown if LEAK is set */
-static API void ExitProcess(u32 c) { if (getenv("LEAK")) fprintf(stderr, "live blocks: %d, most memory in use: %u\n", live, heapmax); _exit(c); }
+static void forget(void);
+static API void ExitProcess(u32 c) { if (getenv("LEAK")) fprintf(stderr, "live blocks: %d, most memory in use: %u\n", live, heapmax); forget(); _exit(c); }
 static API u32 GetProcessTimes(long h, void *a, void *b, unsigned long long *k, unsigned long long *u) {
   struct rusage r; getrusage(RUSAGE_SELF, &r);
   *k = r.ru_stime.tv_sec * 10000000ull + r.ru_stime.tv_usec * 10;
@@ -49,6 +50,44 @@ static API u64 GetProcessHeap(void) { return 77; }
 static API void *HeapAlloc(u64 h, u32 f, u64 n) { ALIGNED if (h != 77) abort(); void *p = malloc(n); if (p) { live++; heapnow += malloc_usable_size(p); if (heapnow > heapmax) heapmax = heapnow; } if (p) memset(p, 0xCC, n); return p; }
 static API u32 HeapFree(u64 h, u32 f, void *p) { if (p) { live--; heapnow -= malloc_usable_size(p); } free(p); return 1; }
 static u64 guard;
+/* what coarrays need: common memory, events and processes */
+#include <sys/wait.h>
+#include <linux/futex.h>
+static int named(char *nm, long size) {
+  char s[80]; snprintf(s, sizeof s, "/dev/shm/%s", nm);
+  int h = open(s, O_RDWR | O_CREAT, 0600); struct stat t; if (h < 0 || fstat(h, &t)) return -1;
+  if (t.st_size < size && ftruncate(h, size)) return -1;
+  return h; }
+static char gone[80][80]; static int ngone;   /* to be removed by the first process */
+static void remember(char *nm) { if (!getenv("ENFOR_IMAGE")) snprintf(gone[ngone++], 80, "/dev/shm/%s", nm); }
+static void forget(void) { while (ngone) unlink(gone[--ngone]); }
+static API u64 CreateFileMappingA(long f, void *a, u32 protect, u32 high, u32 low, char *nm) { ALIGNED
+  if (f != -1 || protect != 4) return 0;
+  int h = named(nm, (long)high << 32 | low); remember(nm); return h < 0 ? 0 : h; }
+static API u64 MapViewOfFile(u64 h, u32 access, u32 high, u32 low, u64 n) {
+  struct stat t; fstat(h, &t); void *p = mmap(0, t.st_size, 3, MAP_SHARED, h, 0); return p == MAP_FAILED ? 0 : (u64)p; }
+static API u64 CreateEventA(void *a, u32 manual, u32 first, char *nm) { ALIGNED
+  int h = named(nm, 4096); remember(nm); void *p = mmap(0, 4096, 3, MAP_SHARED, h, 0); close(h); return (u64)p; }
+static API u32 SetEvent(u64 h) { __atomic_store_n((int *)h, 1, __ATOMIC_SEQ_CST); syscall(SYS_futex, h, FUTEX_WAKE, 1, 0, 0, 0); return 1; }
+static API u32 WaitForMultipleObjects(u32 n, u64 *h, u32 all, u32 ms) { ALIGNED
+  if (h[0] >> 32) { while (!__atomic_exchange_n((int *)h[0], 0, __ATOMIC_SEQ_CST)) syscall(SYS_futex, h[0], FUTEX_WAIT, 0, 0, 0, 0); return 0; }
+  siginfo_t i; if (waitid(P_ALL, 0, &i, WEXITED | WNOWAIT)) return -1;
+  for (u32 k = 0; k < n; k++) if (h[k] == (u64)i.si_pid) return k;
+  return -1; }
+static API u64 OpenProcess(u32 access, u32 inherit, u32 id) { return id; }
+static API u32 GetCurrentProcessId(void) { return getpid(); }
+static API u32 GetExitCodeProcess(u64 h, u32 *c) { int s; if (waitpid(h, &s, 0) != (int)h) return 0; *c = WIFEXITED(s) ? WEXITSTATUS(s) : 255; return 1; }
+static API u32 TerminateProcess(u64 h, u32 c) { return kill(h, SIGKILL) == 0; }
+static API u32 GetModuleFileNameA(u64 h, char *s, u32 n) { strcpy(s, "x.exe"); return 5; }
+static API u32 CreateProcessA(char *f, char *line, void *a, void *b, u32 inherit, u32 flags, void *env, void *dir, u32 *startup, u64 *info) { ALIGNED
+  if (strcmp(f, "x.exe") || line != cmdline || startup[0] != 104) return 0;
+  static char s[4096]; char *v[64]; int n = 0, h = open("/proc/self/cmdline", O_RDONLY), k = read(h, s, sizeof s); close(h);
+  for (char *p = s; p < s + k; p += strlen(p) + 1) v[n++] = p;
+  v[n] = 0; int id = fork(); if (!id) { execv("/proc/self/exe", v); _exit(99); }
+  info[0] = id; info[1] = 0; info[2] = id; return id > 0; }
+static API u32 GetEnvironmentVariableA(char *nm, char *v, u32 n) {
+  char *s = getenv(nm); if (!s) return 0; if (strlen(s) >= n) return strlen(s) + 1; strcpy(v, s); return strlen(s); }
+static API u32 SetEnvironmentVariableA(char *nm, char *v) { return setenv(nm, v, 1) == 0; }
 static u64 teb[8];   /* gs: the stack of the thread at 8 (StackBase) and 16 (StackLimit), as in Windows */
 static void trap(int s, siginfo_t *i, void *v) {
   u64 a = (u64)i->si_addr;
@@ -89,12 +128,15 @@ int main(int argc, char **argv) {
     memcpy(m + s[3], f + s[5], s[4] < ((s[2] + 4095) & ~4095u) ? s[4] : ((s[2] + 4095) & ~4095u));
     next = s[3] + ((s[2] + 4095) & ~4095u); }
   CHECK(next == o[14]);
-  for (u32 *d = (u32 *)(m + o[30]); d[3]; d += 5) { CHECK(!strcmp((char *)m + d[3], "KERNEL32.dll"));
+  for (u32 *d = (u32 *)(m + o[30]); d[3]; d += 5) { CHECK(!strcasecmp((char *)m + d[3], "KERNEL32.dll"));
     for (u64 *t = (u64 *)(m + d[4]); *t; t++) { char *nm = (char *)m + *t + 2;
 #define T(x) if (!strcmp(nm, #x)) { *t = (u64)x; continue; }
       T(GetStdHandle) T(GetFileType) T(WriteFile) T(ExitProcess) T(GetProcessTimes) T(QueryPerformanceCounter) T(QueryPerformanceFrequency) T(AddVectoredExceptionHandler)
       T(GetProcessHeap) T(HeapAlloc) T(HeapFree) T(CreateFileA) T(ReadFile) T(SetFilePointerEx) T(CloseHandle)
       T(DeleteFileA) T(SetEndOfFile) T(GetFileAttributesA) T(GetCommandLineA)
+      T(CreateFileMappingA) T(MapViewOfFile) T(CreateEventA) T(SetEvent) T(WaitForMultipleObjects) T(OpenProcess)
+      T(GetCurrentProcessId) T(GetExitCodeProcess) T(TerminateProcess) T(GetModuleFileNameA) T(CreateProcessA)
+      T(GetEnvironmentVariableA) T(SetEnvironmentVariableA)
       fprintf(stderr, "unknown import %s\n", nm); return 94; } }
   for (int i = 0; i < ns; i++) { u32 *s = (u32 *)(s0 + 40 * i);
     mprotect(m + s[3], (s[2] + 4095) & ~4095u, (s[9] >> 30 & 1) | (s[9] >> 31 ? 2 : 0) | (s[9] >> 29 & 1 ? 4 : 0)); }
