@@ -1,6 +1,6 @@
 # ほかの作品に由来する部分
 
-コンパイラと実行時ライブラリには、ほかの作品のコードは入っていません。次の2つは、マイコン用の見本と起動部だけに関係します。
+コンパイラと実行時ライブラリには、ほかの作品のコードは入っていません。次のものは、マイコン用の見本と起動部だけに関係します。
 
 ## samples/corep4x.f90
 
@@ -40,7 +40,31 @@ LovyanGFX — FreeBSD License (2-clause BSD)
 > INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 > NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-## rt/psram.c、samples/corep4x.f90
+## samples/eink4.f90
+
+Metalio E-Ink4 Plusの端子の番号、部品の番地、電圧、電源とタッチの手順は、メーカーが公開しているファームウェア（Metalio-E-INK4-Plus）によります。
+そのコードと、電子ペーパーの波形の表は含みません。
+
+Metalio-E-INK4-Plus — MIT License
+
+> Copyright (c) 2025 Shenzhen Xinzhi Future Technology Co., Ltd.
+> Copyright (c) 2025 Project Contributors
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+> files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+> modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software
+> is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+> WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+> COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+> ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+文字の形はDaniel Hepper氏の`font8x8`（パブリックドメイン）です。
+
+## rt/psram.c、rt/bare32.c、samples/corep4x.f90
 
 レジスタに書く値と順序は、Espressif社のESP-IDF（Apache License 2.0）が書くものに合わせてあります。ESP-IDFのコードは含みません。
 
