@@ -17,12 +17,12 @@ module m_dll
   integer :: ndll = 0
   character(len=*), parameter :: SYSTEM = 'C:' // achar(92) // 'Windows' // achar(92) // 'System32' // achar(92)
   character(len=12), parameter :: always(2) = [character(len=12) :: 'kernel32.dll', 'msvcrt.dll']
-  character(len=32), parameter :: own(26) = [character(len=32) :: 'LoadLibraryA', 'GetProcAddress', 'VirtualAlloc', &
+  character(len=32), parameter :: own(27) = [character(len=32) :: 'LoadLibraryA', 'GetProcAddress', 'VirtualAlloc', &
     'VirtualFree', 'QueryPerformanceCounter', 'QueryPerformanceFrequency', 'CreateThread', 'CreateSemaphoreA', &
     'CreateEventA', 'ReleaseSemaphore', 'WaitForSingleObject', 'GetModuleHandleA', 'GetActiveProcessorCount', &
     'GetEnvironmentVariableA', 'CreateFileMappingA', 'CreateProcessA', 'GetCommandLineA', 'GetCurrentProcessId', &
     'GetExitCodeProcess', 'GetModuleFileNameA', 'MapViewOfFile', 'OpenProcess', 'SetEnvironmentVariableA', 'SetEvent', &
-    'TerminateProcess', 'WaitForMultipleObjects']          ! of the library, in kernel32.dll
+    'TerminateProcess', 'VirtualAlloc', 'WaitForMultipleObjects']          ! of the library, in kernel32.dll
   character(len=8), parameter :: own_mac(8) = [character(len=8) :: 'fork', 'waitpid', 'kill', 'pipe', 'poll', 'read', &
     'write', 'mmap']                                 ! of the library, in libSystem
   character(len=12), parameter :: known(12) = [character(len=12) :: 'user32.dll', 'gdi32.dll', 'shell32.dll', &

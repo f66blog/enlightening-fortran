@@ -61,11 +61,18 @@ static int named(char *nm, long size) {
 static char gone[80][80]; static int ngone;   /* to be removed by the first process */
 static void remember(char *nm) { if (!getenv("ENFOR_IMAGE")) snprintf(gone[ngone++], 80, "/dev/shm/%s", nm); }
 static void forget(void) { while (ngone) unlink(gone[--ngone]); }
+static int only_reserved;
 static API u64 CreateFileMappingA(long f, void *a, u32 protect, u32 high, u32 low, char *nm) { ALIGNED
-  if (f != -1 || protect != 4) return 0;
+  if (f != -1 || (protect & ~0x4000000) != 4) return 0;
+  only_reserved = protect != 4;                /* see VirtualAlloc */
   int h = named(nm, (long)high << 32 | low); remember(nm); return h < 0 ? 0 : h; }
 static API u64 MapViewOfFile(u64 h, u32 access, u32 high, u32 low, u64 n) {
-  struct stat t; fstat(h, &t); void *p = mmap(0, t.st_size, 3, MAP_SHARED, h, 0); return p == MAP_FAILED ? 0 : (u64)p; }
+  struct stat t; fstat(h, &t); void *p = mmap(0, t.st_size, only_reserved ? 0 : 3, MAP_SHARED | MAP_NORESERVE, h, 0);
+  return p == MAP_FAILED ? 0 : (u64)p; }
+/* commits reserved addresses; here every process must do it for itself, which is stricter than Windows */
+static API u64 VirtualAlloc(u64 at, u64 n, u32 kind, u32 protect) {
+  u64 first = at & ~4095ul, last = (at + n + 4095) & ~4095ul;
+  return kind == 4096 && protect == 4 && !mprotect((void *)first, last - first, 3) ? first : 0; }
 static API u64 CreateEventA(void *a, u32 manual, u32 first, char *nm) { ALIGNED
   int h = named(nm, 4096); remember(nm); void *p = mmap(0, 4096, 3, MAP_SHARED, h, 0); close(h); return (u64)p; }
 static API u32 SetEvent(u64 h) { __atomic_store_n((int *)h, 1, __ATOMIC_SEQ_CST); syscall(SYS_futex, h, FUTEX_WAKE, 1, 0, 0, 0); return 1; }
@@ -134,7 +141,7 @@ int main(int argc, char **argv) {
       T(GetStdHandle) T(GetFileType) T(WriteFile) T(ExitProcess) T(GetProcessTimes) T(QueryPerformanceCounter) T(QueryPerformanceFrequency) T(AddVectoredExceptionHandler)
       T(GetProcessHeap) T(HeapAlloc) T(HeapFree) T(CreateFileA) T(ReadFile) T(SetFilePointerEx) T(CloseHandle)
       T(DeleteFileA) T(SetEndOfFile) T(GetFileAttributesA) T(GetCommandLineA)
-      T(CreateFileMappingA) T(MapViewOfFile) T(CreateEventA) T(SetEvent) T(WaitForMultipleObjects) T(OpenProcess)
+      T(CreateFileMappingA) T(VirtualAlloc) T(MapViewOfFile) T(CreateEventA) T(SetEvent) T(WaitForMultipleObjects) T(OpenProcess)
       T(GetCurrentProcessId) T(GetExitCodeProcess) T(TerminateProcess) T(GetModuleFileNameA) T(CreateProcessA)
       T(GetEnvironmentVariableA) T(SetEnvironmentVariableA)
       fprintf(stderr, "unknown import %s\n", nm); return 94; } }

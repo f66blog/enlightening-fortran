@@ -320,7 +320,7 @@ contains
   end subroutine read_list
 
   subroutine usage()
-    write(*,'(a)') 'enfor 1.3.0 (Enlightening Fortran)'
+    write(*,'(a)') 'enfor 1.4.0 (Enlightening Fortran)'
     write(*,'(4a)') 'usage: enfor [-32 | -dos | -linux | -arm64 | -mac | -riscv64 | -riscv32 | -esp32p4', &
       ' | -esp32s31 | -rv32linux | -wasm] [-o out.exe]', &
       ' [-check] [-O0 | -avx2] [-fast] [-gpu]', &

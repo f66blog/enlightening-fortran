@@ -2,7 +2,7 @@
 
 An essential, turbo-fast subset of modern Fortran. The compiler, `enfor`, is written in that subset and compiles itself.
 
-モダンFortranだけのサブセットと、そのコンパイラ`enfor`です。Fortranで書かれていて、自分自身（約7万4千行）を数秒で翻訳できます。
+モダンFortranだけのサブセットと、そのコンパイラ`enfor`です。Fortranで書かれていて、自分自身（約7万5千行）を数秒で翻訳できます。
 アセンブラもリンカもランタイムライブラリも使わず、実行ファイルを直接書き出します。
 
 **ブラウザで試せます：<https://f66blog.github.io/enlightening-fortran/>**
@@ -50,7 +50,8 @@ assembler, a linker or a runtime library. The manual is in Japanese; the comment
 
 学ぶためのもので、速くするためのものではありません。像（image）は一度に1つだけ動き、次に動く像は種（`ENFOR_SEED`）で決まります。
 像の数は`ENFOR_IMAGES`で変えられます。全部の像が待ったままになると、どの像がどの行で待っているかを示して終わります。
-`sync all`、`sync images`、`critical`、イベント（`event post`、`event wait`）、`co_sum`、`co_max`、`co_min`、`co_broadcast`が使えます。割付けcoarrayはまだありません。
+`sync all`、`sync images`、`critical`、イベント（`event post`、`event wait`）、`co_sum`、`co_max`、`co_min`、`co_broadcast`、割付けcoarray、引数のcoarray、`[2,*]`のような像の並びが使えます。
+見本は`samples`の`co_heat.f90`、`co_event.f90`、`co_alloc.f90`、`co_plate.f90`、`co_pi.f90`です。
 
 ### traceback
 

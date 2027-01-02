@@ -3505,3 +3505,34 @@ program p
   type(event_type) :: e[*], f[*]
   e = f    !E can only be changed by
 end program
+!@ coarray5
+program p
+  implicit none
+  integer, allocatable :: a(:)[:]
+  allocate(a(3))    !E [*] is missing
+end program
+!@ coarray6
+program p
+  implicit none
+  integer :: v(3), c[*]
+  c = 1
+  v = 0
+  call s(v)    !E must be a coarray
+contains
+  subroutine s(x)
+    integer, intent(inout) :: x(:)[*]
+    x = 1
+  end subroutine s
+end program
+!@ coarray7
+program p
+  implicit none
+  integer :: a(3)[2,*]
+  a(1)[1] = 2    !E wrong number of image subscripts
+end program
+!@ coarray8
+program p
+  implicit none
+  integer, allocatable :: a(:)[:,:]
+  allocate(a(3)[2,2])    !E the last image dimension must be
+end program

@@ -68,6 +68,9 @@ module m_stmt
   logical :: types_closed = .false.        ! no new types with parameters, see find_types
   integer :: nesting = 0                   ! of their definitions
   integer, public :: opt_images = 4        ! option -images
+  logical :: open_dimension = .false.      ! the last image dimension was [:]
+  type(cobound_t) :: given_cob             ! what it was, see image_dimension
+  logical :: co_heap = .false.             ! there are allocatable coarrays
   integer :: co_first = 0, co_last = 0     ! list of the coarrays, see declare_coarray
   integer(i8) :: co_bytes = 0              ! of one image
   integer :: critical_line = 0             ! of the critical construct around this statement
@@ -1218,6 +1221,7 @@ contains
       hidden = ARG1
       if (pr(p)%hostproc > 0) hidden = ARG1 + WORD
       call string_setup(p, hidden, nstr0)
+      if (co_scope /= 0) call coarray_arguments(p)
       if (opt_check .and. .not. pr(p)%creator) call check_dummies(p)
       call reset_arguments(p)
       call enter_scope(pr(p)%scope, pr(p)%line)
@@ -4090,12 +4094,15 @@ contains
     integer :: ty, kd, clen, intent, s, n, access, lenn, lens
     character(len=200) :: given
     logical :: isparam, saved, init, prot, isalloc, isopt, isptr, istarget, poly, byvalue, typegen, rankgen, known, ranked, cdim, co
+    logical :: open_attr
+    type(cobound_t) :: cob_attr
     type(symbol) :: dimattr, shape
     character(len=NAMELEN) :: nm
     typegen = .false.
     rankgen = .false.
     ranked = .false.
     cdim = .false.
+    open_attr = .false.
     known = .false.
     class_ok = .true.
     if (in_generic()) call generic_type(ty, kd, clen, typegen, known)
@@ -4135,6 +4142,8 @@ contains
       case ('codimension')
         call image_dimension()
         cdim = .true.
+        cob_attr = given_cob
+        open_attr = open_dimension
       case ('dimension')
         if (ranked) call fail("'rank' and 'dimension' exclude each other")
         call expect('(')
@@ -4173,6 +4182,10 @@ contains
       if (ranked .and. is_op('(')) call fail('the attribute rank gives the dimensions already')
       if (accept('(')) call array_spec(shape)
       co = cdim
+      if (cdim) then
+        given_cob = cob_attr
+        open_dimension = open_attr
+      end if
       if (is_op('[')) then
         call image_dimension()
         co = .true.
@@ -4353,12 +4366,118 @@ contains
   ! The symbol of a coarray t becomes a pointer array, whose target is the part of this image in the common memory. The
   ! symbol t[] stands for the parts of all images: a pointer array with one more dimension, for the image. Both get their
   ! descriptors at the start of the main program, see lib/f_coarray.f90
-  subroutine image_dimension()             ! [*]
+  subroutine image_dimension()             ! [*], [2,*], [0:1,0:*] or, if allocatable, [:,:]; the result is in given_cob
+    type(cobound_t) :: c
+    integer :: e, k
     call expect('[')
-    if (.not. (is_op('*') .and. tk_type(ip+1) == T_OP .and. tk_text(ip+1) == ']')) &
-      call fail('only [*] is supported for coarrays yet')
-    ip = ip + 2
+    given_cob = c
+    open_dimension = is_op(':')
+    if (open_dimension) then
+      do
+        k = given_cob%n + 1
+        call expect(':')
+        given_cob%n = k
+        if (k == MAXCO .or. .not. accept(',')) exit
+      end do
+      call expect(']')
+      return
+    end if
+    do
+      k = given_cob%n + 1
+      given_cob%n = k
+      if (accept('*')) exit
+      e = folded(int_expr())
+      if (accept(':')) then
+        given_cob%lown(k) = e
+        if (accept('*')) exit
+        e = folded(int_expr())
+      end if
+      given_cob%highn(k) = e
+      if (k == MAXCO .or. .not. is_op(',')) call fail('the last image dimension must be *')
+      ip = ip + 1
+    end do
+    call expect(']')
+    do k = 1, given_cob%n                  ! constants
+      e = given_cob%lown(k)
+      if (e /= 0) then
+        if (nd(e)%op == N_ICON) then
+          given_cob%low(k) = nd(e)%ival
+          given_cob%lown(k) = 0
+        end if
+      end if
+      e = given_cob%highn(k)
+      if (e /= 0) then
+        if (nd(e)%op == N_ICON) then
+          given_cob%high(k) = nd(e)%ival
+          given_cob%highn(k) = 0
+          if (given_cob%lown(k) == 0 .and. given_cob%high(k) < given_cob%low(k)) call fail('an image dimension is empty')
+        end if
+      end if
+    end do
   end subroutine image_dimension
+
+  ! the image dimensions of the coarray s. Bounds that are not constant get variables: static ones for an allocatable
+  ! coarray, which allocate sets, or local ones for an argument, see coarray_arguments
+  subroutine keep_cobounds(s)
+    integer, intent(in) :: s
+    integer :: k
+    logical :: fixed
+    fixed = .not. (any(given_cob%lown /= 0) .or. any(given_cob%highn /= 0))
+    if (given_cob%n == 1 .and. fixed .and. given_cob%low(1) == 1) return
+    if (.not. (fixed .or. sy(s)%isdummy)) call fail("the image dimensions of '" // trim(sy(s)%name) // "' must be constant")
+    if (ncobs == size(cobs)) call fail('there are too many coarrays')
+    ncobs = ncobs + 1
+    do k = 1, given_cob%n
+      if (sy(s)%alloc .or. given_cob%lown(k) /= 0) given_cob%lows(k) = cobound_variable(sy(s)%alloc)
+      if (k == given_cob%n) exit
+      if (sy(s)%alloc .or. given_cob%highn(k) /= 0) given_cob%highs(k) = cobound_variable(sy(s)%alloc)
+    end do
+    cobs(ncobs) = given_cob
+    sy(s)%cob = ncobs
+  end subroutine keep_cobounds
+
+  integer function cobound_variable(static) result(v)
+    logical, intent(in) :: static
+    character(len=20) :: nm
+    write(nm, '(a,i0)') '(cobound)', nsym
+    v = new_symbol(nm, C_VAR)
+    sy(v)%ty = TY_INT
+    sy(v)%kd = 4
+    sy(v)%defined = .true.
+    sy(v)%target = .true.                  ! not in a register
+    sy(v)%keep = .true.
+    if (static) then
+      sy(v)%store = S_BSS
+      sy(v)%addr = bss_alloc(4)
+    else
+      sy(v)%store = S_FRAME
+      sy(v)%addr = temp(4)
+    end if
+  end function cobound_variable
+
+  subroutine set_cobounds(c, given)        ! the variables get their values
+    integer, intent(in) :: c
+    type(cobound_t), intent(in) :: given
+    integer :: k
+    do k = 1, cobs(c)%n
+      if (cobs(c)%lows(k) /= 0) call set_cobound(cobs(c)%lows(k), given%lown(k), given%low(k))
+      if (cobs(c)%highs(k) /= 0) call set_cobound(cobs(c)%highs(k), given%highn(k), given%high(k))
+    end do
+  end subroutine set_cobounds
+
+  subroutine set_cobound(v, e, value)
+    integer, intent(in) :: v, e, value     ! an expression or 0 and a constant
+    if (e /= 0) then
+      call gen_index(e)
+    else
+      call load_imm(EAX, value)
+    end if
+    if (sy(v)%store == S_BSS) then
+      call store_int(EAX, static_op(SEG_BSS, sy(v)%addr))
+    else
+      call store_int(EAX, frame(sy(v)%addr))
+    end if
+  end subroutine set_cobound
 
   subroutine declare_coarray(s, given, init)
     integer, intent(in) :: s
@@ -4368,24 +4487,63 @@ contains
     integer :: a, k, info, first, n
     integer(i8) :: bytes
     nm = sy(s)%name
-    if (sy(s)%isdummy .or. sy(s)%isresult) call fail("coarrays as arguments are not supported yet: '" // trim(nm) // "'")
-    if (sy(s)%alloc) call fail("allocatable coarrays are not supported yet: '" // trim(nm) // "'")
+    if (sy(s)%isresult) call fail("a function result cannot be a coarray: '" // trim(nm) // "'")
     if (sy(s)%pointer) call fail("the coarray '" // trim(nm) // "' cannot be a pointer")
     if (sy(s)%cls == C_PARAM) call fail("the constant '" // trim(nm) // "' cannot be a coarray")
-    if (sc(curscope)%kind == SC_PROC .and. index(given, ' save ') == 0 .and. .not. init) &
-      call fail("the coarray '" // trim(nm) // "' in a procedure needs the attribute save")
-    if (sc(curscope)%kind == SC_BLOCK .or. types_closed .or. in_generic()) &
-      call fail("a coarray cannot be declared here: '" // trim(nm) // "'")
+    if (open_dimension .neqv. sy(s)%alloc) &
+      call fail("[:] and the attribute allocatable belong together: '" // trim(nm) // "'")
+    if (sy(s)%poly .or. sy(s)%clen == -2 .or. sy(s)%deflen) &
+      call fail("this type is not possible for the coarray '" // trim(nm) // "'")
+    if (in_generic()) call fail("a coarray cannot be declared here: '" // trim(nm) // "'")
+    if (.not. sy(s)%isdummy) then
+      if (sc(curscope)%kind == SC_PROC .and. index(given, ' save ') == 0 .and. .not. init) &
+        call fail("the coarray '" // trim(nm) // "' in a procedure needs the attribute save")
+      if (sc(curscope)%kind == SC_BLOCK .or. types_closed) &
+        call fail("a coarray cannot be declared here: '" // trim(nm) // "'")
+    else if (sy(s)%alloc .or. sy(s)%optional .or. sy(s)%value /= 0) then
+      call fail("the attributes of the coarray argument '" // trim(nm) // "' are not supported yet")
+    end if
     if (sy(s)%ty == TY_DER) then
       if (td(sy(s)%kd)%has_word .or. td(sy(s)%kd)%has_final) &
         call fail("coarrays with allocatable, pointer or class components or finalization are not supported yet: '" // &
                   trim(nm) // "'")
     end if
+    call keep_cobounds(s)
     n = sy(s)%rank
-    if (n == MAXRANK) call fail("there are too many dimensions in the coarray '" // trim(nm) // "'")
-    bytes = esize(s) * int(total_size(s), kind=i8)
+    if (n + given_cob%n > MAXRANK) call fail("there are too many dimensions in the coarray '" // trim(nm) // "'")
+    a = new_symbol(trim(nm(1:NAMELEN-2)) // '[]', C_VAR)
+    k = sy(a)%prevsym
+    sy(a) = sy(s)
+    sy(a)%prevsym = k
+    sy(a)%name = trim(nm(1:NAMELEN-2)) // '[]'
+    sy(a)%images = .true.
+    sy(a)%rank = n + 1
+    sy(a)%value = 0
+    sy(a)%nextcomp = 0
+    sy(s)%co = a
+    if (sy(s)%isdummy) then                ! see coarray_arguments
+      sy(a)%isdummy = .false.
+      sy(a)%ashape = .false.
+      sy(a)%intent = 0
+      sy(a)%ival = -1
+      call make_pointer(a)
+      sy(a)%store = S_FRAME
+      sy(a)%addr = temp(desc_bytes(a))
+      sy(s)%target = .true.                ! its value can change at any time, and it must stay where it is
+      return
+    end if
+    bytes = 0
+    if (.not. sy(s)%alloc) bytes = esize(s) * int(total_size(s), kind=i8)
     first = -1
-    if (sy(s)%store == S_DATA) first = sy(s)%addr
+    if (sy(s)%alloc) then
+      if (needs_init(sy(s)%ty, sy(s)%kd)) then
+        call data_align(8)
+        first = ndata
+        call emit_default(sy(s)%kd)
+      end if
+    else if (sy(s)%store == S_DATA) then
+      first = sy(s)%addr
+    end if
     call data_align(8)
     info = ndata
     call data_long(co_bytes)
@@ -4402,21 +4560,21 @@ contains
       call data_byte(merge(nm(min(k, len(nm)):min(k, len(nm))), ' ', k <= len_trim(nm)))
     end do
     co_bytes = co_bytes + (bytes + 63) / 64 * 64
-    a = new_symbol(trim(nm(1:NAMELEN-2)) // '[]', C_VAR)
-    k = sy(a)%prevsym
-    sy(a) = sy(s)
-    sy(a)%prevsym = k
-    sy(a)%name = trim(nm(1:NAMELEN-2)) // '[]'
-    sy(a)%images = .true.
-    sy(a)%rank = n + 1
-    sy(s)%co = a
+    sy(a)%initial = first
+    sy(a)%comp = s
+    sy(s)%coalloc = sy(s)%alloc
+    sy(s)%alloc = .false.
+    sy(a)%alloc = .false.
     call make_pointer(s)
     call make_pointer(a)
     sy(a)%ival = info
-    sy(a)%value = 0
-    sy(a)%initial = first
-    sy(a)%comp = s
-    sy(a)%nextcomp = 0
+    if (sy(s)%coalloc) then                ! the data words are there, but without the bounds
+      co_heap = .true.
+      sy(a)%coalloc = .true.
+      sy(a)%ival = -1
+      sy(a)%lval = info
+      return
+    end if
     if (co_last == 0) then
       co_first = a
     else
@@ -4424,6 +4582,115 @@ contains
     end if
     co_last = a
   end subroutine declare_coarray
+
+  ! at the start of a procedure: the descriptors of all parts of the coarrays among the arguments
+  subroutine coarray_arguments(p)
+    integer, intent(in) :: p
+    integer :: i, s, d, at, n
+    type(opnd) :: o
+    type(nest_t) :: c
+    do i = 1, pr(p)%nargs
+      s = pr(p)%arg(i)
+      if (sy(s)%co == 0) cycle
+      if (sy(s)%cob /= 0) call set_cobounds(sy(s)%cob, cobs(sy(s)%cob))
+      co_quiet = .true.
+      n = whole_node(s)
+      if (sy(s)%rank == 0) then
+        d = temp(desc_size(0))
+        call gen_addr(n, o)
+        call lea(EAX, o)
+        call store_word(EAX, frame(d))
+      else
+        d = arr_desc(n, c, .false.)
+      end if
+      co_quiet = .false.
+      call data_align(8)
+      at = ndata
+      call data_int(sy(s)%rank)
+      call push_op(static_op(SEG_DATA, at))
+      call push_op(frame(d))
+      call push_op(frame(sy(sy(s)%co)%addr))
+      call calllab(co_label('co_argument'))
+      call drop_arguments(3 * WORD)
+    end do
+  end subroutine coarray_arguments
+
+  ! allocate (t(n)[*] [, source=scalar]); ip is behind the name. All images do it together
+  subroutine allocate_coarray(s, n, src)
+    integer, intent(in) :: s, n, src
+    integer :: t, d, at, a
+    call only_outside('allocate')
+    a = sy(s)%co
+    t = temp(max(1, sy(s)%rank) * 16)
+    if (sy(s)%rank > 0) then
+      if (.not. is_op('(')) call fail("the shape of '" // trim(sy(s)%name) // "' is missing")
+      call expect('(')
+      do d = 1, sy(s)%rank
+        call gen_index(int_expr())
+        if (accept(':')) then
+          call store_word(EAX, frame(t + 16 * (d - 1)))
+          call gen_index(int_expr())
+        else
+          call push(EAX)
+          call store_const_word(frame(t + 16 * (d - 1)), 1)
+          call pop(EAX)
+        end if
+        call store_word(EAX, frame(t + 16 * (d - 1) + 8))
+        if (d < sy(s)%rank) call expect(',')
+      end do
+      call expect(')')
+    end if
+    if (.not. is_op('[')) call fail("[*] is missing for the coarray '" // trim(sy(s)%name) // "'")
+    call image_dimension()
+    if (open_dimension) call fail("[*] is expected for the coarray '" // trim(sy(s)%name) // "'")
+    if (sy(s)%cob == 0) then
+      if (given_cob%n > 1 .or. given_cob%low(1) /= 1 .or. given_cob%lown(1) /= 0) &
+        call fail("only [*] is possible for '" // trim(sy(s)%name) // "', because it is declared with [:]")
+    else
+      if (given_cob%n /= cobs(sy(s)%cob)%n) call fail("wrong number of image dimensions for '" // trim(sy(s)%name) // "'")
+      call set_cobounds(sy(s)%cob, given_cob)
+    end if
+    call data_align(8)
+    at = ndata
+    call data_int(check_line)
+    call push_op(static_op(SEG_DATA, at))
+    call push_op(frame(t))
+    call load_imm(EAX, 1)                  ! the length of the strings
+    call push(EAX)
+    call push_op(static_op(SEG_DATA, merge(sy(a)%initial, int(sy(a)%lval), sy(a)%initial >= 0)))
+    call push_op(static_op(SEG_DATA, int(sy(a)%lval)))
+    call push_op(static_op(SEG_BSS, sy(a)%addr))
+    call push_op(static_op(SEG_BSS, sy(s)%addr))
+    call calllab(co_label('co_allocate'))
+    call drop_arguments(7 * WORD)
+    co_quiet = .true.
+    if (src /= 0) call assign(n, src)
+    co_quiet = .false.
+    call co_call('co_sync_all', 1, 0)
+  end subroutine allocate_coarray
+
+  subroutine deallocate_coarray(s)
+    integer, intent(in) :: s
+    integer :: at, a
+    call only_outside('deallocate')
+    a = sy(s)%co
+    call data_align(8)
+    at = ndata
+    call data_int(check_line)
+    call push_op(static_op(SEG_DATA, at))
+    call push_op(static_op(SEG_DATA, int(sy(a)%lval)))
+    call push_op(static_op(SEG_BSS, sy(a)%addr))
+    call push_op(static_op(SEG_BSS, sy(s)%addr))
+    call calllab(co_label('co_deallocate'))
+    call drop_arguments(4 * WORD)
+  end subroutine deallocate_coarray
+
+  subroutine only_outside(what)            ! a statement that waits for other images
+    character(len=*), intent(in) :: what
+    if (in_pure()) call fail("'" // what // "' is not possible for a coarray in a pure procedure")
+    if (conc_depth > 0) call fail("'" // what // "' is not possible for a coarray inside do concurrent")
+    if (critical_line > 0) call fail("'" // what // "' is not possible for a coarray inside critical")
+  end subroutine only_outside
 
   subroutine make_pointer(s)
     integer, intent(in) :: s
@@ -4484,7 +4751,9 @@ contains
     call data_int(0)
     call data_int(n)
     call data_int(merge(1, 0, opt_check))
+    call data_int(merge(1, 0, co_heap))
     if (opt_check) co_note = co_label('co_access')
+    call push_op(static_op(SEG_DATA, at + 24))
     call push_op(static_op(SEG_DATA, at + 20))
     call push_op(static_op(SEG_DATA, at + 16))
     call load_imm(EAX, 40)                 ! the length of the strings
@@ -4493,7 +4762,7 @@ contains
     call push_op(static_op(SEG_DATA, at + 8))
     call push_op(static_op(SEG_DATA, at))
     call calllab(co_label('co_start'))
-    call drop_arguments(6 * WORD)
+    call drop_arguments(7 * WORD)
     a = co_first
     do while (a /= 0)
       call push_op(static_op(SEG_DATA, merge(sy(a)%initial, sy(a)%ival, sy(a)%initial >= 0)))
@@ -6089,6 +6358,15 @@ contains
       s = nd(n)%sym
       nm = sy(s)%name
       if (is_proc_pointer(n)) call fail('a procedure pointer cannot be allocated or deallocated')
+      if (sy(s)%coalloc) then
+        if (stat /= 0 .or. mold /= 0 .or. whole .or. ty /= TY_NONE) &
+          call fail('only source= with a scalar is supported for coarrays here')
+        call allocate_coarray(s, n, src)
+        ftop = save_top
+        if (ip == p) exit
+        call expect(',')
+        cycle
+      end if
       if (sy(s)%pointer) then
         call check_associable(n)
       else
@@ -6450,6 +6728,12 @@ contains
       n = object_ref()
       s = nd(n)%sym
       if (is_proc_pointer(n)) call fail('a procedure pointer cannot be allocated or deallocated')
+      if (sy(s)%coalloc) then
+        if (stat /= 0) call fail("'stat=' is not supported for coarrays here yet")
+        call deallocate_coarray(s)
+        if (.not. accept(',')) exit
+        cycle
+      end if
       if (sy(s)%pointer) then
         call check_associable(n)
       else

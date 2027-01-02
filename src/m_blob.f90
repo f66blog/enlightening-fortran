@@ -10831,13 +10831,15 @@ module m_blob
 'code_of = p(1)', & 
 'end function code_of', & 
 'end module enfor_parallel', & 
-'!@ this_image num_images co_sync_all event_query', & 
+'!@ this_image num_images co_sync_all event_query image_index lcobound ucobound', & 
 'module enfor_coarray', & 
 'use, intrinsic :: iso_fortran_env, only: output_unit, error_unit', & 
 'use c_kinds', & 
 'use iso_c_binding, only: c_ptr, c_loc, c_f_pointer, c_null_char', & 
 'implicit none', & 
 'private', & 
+'public :: co_allocate, co_deallocate, co_argument', & 
+'public :: image_index, lcobound, ucobound, co_from, co_subs, co_index, co_upper, co_pick', & 
 'public :: this_image, num_images, event_type, event_query, co_post, co_wait', & 
 'public :: co_start, co_declare, co_image, co_sync_all, co_sync_memory, co_sync_one, co_sync_set, co_enter', & 
 'public :: co_leave, co_access, co_at, co_join, co_meet, co_slot, co_order, me, n', & 
@@ -10845,18 +10847,19 @@ module m_blob
 'integer, parameter :: HEAD = 327680', & 
 'integer, parameter :: SLOTS = 196608, SLOT = 2048', & 
 'integer, parameter :: READY = 0, AT_ALL = 1, AT_SET = 2, AT_CRITICAL = 3, ENDED = 4, TOGETHER = 5, AT_EVENT = 6', & 
-'character(len=12), parameter :: names(4) = [character(len=12) :: ''co_sum'', ''co_max'', ''co_min'', ''co_broadcast'']', & 
+'character(len=12), parameter :: names(6) = [character(len=12) :: ''co_sum'', ''co_max'', ''co_min'', ''co_broadcast'', &', & 
+'''allocate'', ''deallocate'']', & 
 'type :: event_type', & 
 'private', & 
 'integer :: posts = 0', & 
 'end type event_type', & 
 'type :: post_t', & 
 'integer(wp) :: at = 0', & 
-'integer :: posts = 0, number = 0', & 
+'integer :: posts = 0, number = 0' ]  
+  character(len=120), parameter, private :: source_32(200) = [character(len=120) :: &
 'integer :: clock(MOST) = 0', & 
 'end type post_t', & 
-'type :: common_t' ]  
-  character(len=120), parameter, private :: source_32(200) = [character(len=120) :: &
+'type :: common_t', & 
 'integer(wp) :: lot = 1', & 
 'integer(wp) :: with(MOST) = 0', & 
 'integer :: images = 1, seed = 1', & 
@@ -10882,7 +10885,10 @@ module m_blob
 'character(len=40), pointer :: files(:) => null()', & 
 'type :: coarray_t', & 
 'integer(wp), pointer :: info(:) => null()', & 
+'integer(wp), pointer :: own(:) => null()', & 
+'logical :: dynamic = .false.', & 
 'end type coarray_t', & 
+'integer(wp) :: fixed = 0', & 
 'type(coarray_t), allocatable :: list(:)', & 
 'integer :: used = 1', & 
 'integer(wp), pointer :: cell(:,:) => null()', & 
@@ -10897,6 +10903,15 @@ module m_blob
 'interface event_query', & 
 'module procedure co_query', & 
 'end interface event_query', & 
+'interface image_index', & 
+'module procedure co_index', & 
+'end interface image_index', & 
+'interface lcobound', & 
+'module procedure co_pick', & 
+'end interface lcobound', & 
+'interface ucobound', & 
+'module procedure co_upper', & 
+'end interface ucobound', & 
 'interface num_images', & 
 'module procedure co_number', & 
 'end interface num_images', & 
@@ -10959,6 +10974,12 @@ module m_blob
 'integer(c_int), value :: protect, flags, file', & 
 'integer(wp) :: address', & 
 'end function c_mmap', & 
+'function VirtualAlloc(address, bytes, kind, protect) bind(c, name=''VirtualAlloc'') result(r)', & 
+'import :: c_int, wp', & 
+'integer(wp), value :: address, bytes', & 
+'integer(c_int), value :: kind, protect', & 
+'integer(wp) :: r', & 
+'end function VirtualAlloc', & 
 'function CreateFileMappingA(file, attributes, protect, high, low, name) &', & 
 'bind(c, name=''CreateFileMappingA'') result(handle)', & 
 'import :: c_char, c_int, wp', & 
@@ -11035,7 +11056,8 @@ module m_blob
 'end function CreateProcessA', & 
 'function GetEnvironmentVariableA(name, value, size) bind(c, name=''GetEnvironmentVariableA'') result(n)', & 
 'import :: c_char, c_int', & 
-'character(kind=c_char), intent(in) :: name(*)', & 
+'character(kind=c_char), intent(in) :: name(*)' ]  
+  character(len=120), parameter, private :: source_33(200) = [character(len=120) :: &
 'character(kind=c_char), intent(out) :: value(*)', & 
 'integer(c_int), value :: size', & 
 'integer(c_int) :: n', & 
@@ -11053,18 +11075,17 @@ module m_blob
 'integer function co_number()', & 
 'co_number = n', & 
 'end function co_number', & 
-'subroutine co_start(bytes, images, names, number, checking)', & 
+'subroutine co_start(bytes, images, names, number, checking, heap)', & 
 'integer(wp), intent(in) :: bytes', & 
 'integer, intent(in) :: images', & 
-'integer, intent(in) :: number, checking' ]  
-  character(len=120), parameter, private :: source_33(200) = [character(len=120) :: &
+'integer, intent(in) :: number, checking, heap', & 
 'character(len=40), intent(in), target :: names(number)', & 
 'character(len=40) :: id', & 
-'integer(wp) :: k, rate', & 
+'integer(wp) :: k, rate, free', & 
 'integer :: seed', & 
 'files => names', & 
 'allocate(list(0))', & 
-'part = (bytes + 4095) / 4096 * 4096', & 
+'fixed = (bytes + 65535) / 65536 * 65536', & 
 'n = 1', & 
 'id = '' ''', & 
 'if ($IMAGES) then', & 
@@ -11075,20 +11096,22 @@ module m_blob
 'stop 2, quiet=.true.', & 
 'end if', & 
 'end if', & 
+'free = 0', & 
+'if (heap /= 0 .and. n > 1) then', & 
+'seed = min(256, 4096 / n)', & 
+'if (checking /= 0) seed = min(seed, 24576 / (n * (n + 1)))', & 
+'free = value_of(setting(''ENFOR_MEMORY''), seed) * 1048576_wp', & 
+'if (id /= '' '') read(id, *) k, k, k, free             ! Windows: what the first process has got', & 
+'end if', & 
+'call sizes(free, checking)', & 
+'if (checking /= 0 .and. n > 1 .and. room == 0 .and. id == '' '') &', & 
+'write(error_unit, ''(a)'') ''The coarrays are too large to look for missing syncs''', & 
 'seed = 1', & 
 'if ($IMAGES) seed = value_of(setting(''ENFOR_SEED''), 1)', & 
 'if (seed <= 0) then', & 
 'call os_clock(k, rate)', & 
 'seed = 1 + int(mod(abs(k / 7), 99999_wp))', & 
 'if (id == '' '') write(error_unit, ''(a,i0)'') ''ENFOR_SEED='', seed', & 
-'end if', & 
-'room = 0', & 
-'if (checking /= 0 .and. n > 1) then', & 
-'room = n * part / 4 * (n + 1) * 8', & 
-'if (room > 2_wp**32) then', & 
-'room = 0', & 
-'if (id == '' '') write(error_unit, ''(a)'') ''The coarrays are too large to look for missing syncs''', & 
-'end if', & 
 'end if', & 
 'if (n == 1) then', & 
 'allocate(own((HEAD + part) / 8))', & 
@@ -11102,6 +11125,21 @@ module m_blob
 'call start_windows(id, seed)', & 
 'end if', & 
 'end subroutine co_start', & 
+'subroutine sizes(heap, checking)', & 
+'integer(wp), intent(in) :: heap', & 
+'integer, intent(in) :: checking', & 
+'part = fixed + heap', & 
+'room = 0', & 
+'if (checking == 0 .or. n == 1) return', & 
+'room = n * part / 4 * (n + 1) * 8', & 
+'if (room > merge(2_wp**32, 2_wp**37, heap == 0) .or. n * part > 2_wp**32 + n * fixed) room = 0', & 
+'end subroutine sizes', & 
+'logical function smaller()', & 
+'integer(wp) :: heap', & 
+'heap = (part - fixed) / 2 / 65536 * 65536', & 
+'smaller = heap >= 1048576', & 
+'if (smaller) call sizes(heap, merge(1, 0, room > 0))', & 
+'end function smaller', & 
 'subroutine open_head(fresh, seed)', & 
 'logical, intent(in) :: fresh', & 
 'integer, intent(in) :: seed', & 
@@ -11175,37 +11213,156 @@ module m_blob
 'character(len=1), intent(in), target :: first(*)', & 
 'type(coarray_t) :: new', & 
 'character(len=1), pointer :: values(:)', & 
-'integer(wp) :: stride, start', & 
-'integer :: k, r, i', & 
-'start = base + HEAD + info(1)', & 
+'integer :: r, i', & 
 'r = int(info(3))', & 
 'new%info => info(1:14+2*r)', & 
 'list = [list, new]', & 
-'stride = info(4)', & 
-'mine(1) = start + (me - 1) * part', & 
-'mine(2) = mine(1)', & 
-'all(1) = start', & 
-'all(2) = start', & 
-'do k = 1, r', & 
-'mine(3*k) = info(4+2*k)', & 
-'mine(3*k+1) = info(5+2*k)', & 
-'mine(3*k+2) = stride', & 
-'mine(2) = mine(2) - mine(3*k) * stride', & 
-'all(2) = all(2) - mine(3*k) * stride', & 
-'all(3*k:3*k+2) = mine(3*k:3*k+2)', & 
-'stride = stride * info(5+2*k)', & 
-'end do', & 
-'all(3*r+3) = 1', & 
-'all(3*r+4) = n', & 
-'all(3*r+5) = part', & 
-'all(2) = all(2) - part', & 
-'call c_f_pointer(pointer_of(mine(1)), values, [info(2)])', & 
+'call describe(mine, all, info, base + HEAD + info(1))', & 
 'if (info(5) /= 0) then', & 
+'call c_f_pointer(pointer_of(mine(1)), values, [info(2)])', & 
 'do i = 1, int(info(2))', & 
 'values(i) = first(i)', & 
 'end do', & 
 'end if', & 
 'end subroutine co_declare', & 
+'subroutine describe(mine, all, info, start)', & 
+'integer(wp), intent(inout) :: mine(*), all(*)', & 
+'integer(wp), intent(in) :: info(*), start', & 
+'integer(wp) :: stride', & 
+'integer :: k, r', & 
+'r = int(info(3))', & 
+'stride = info(4)', & 
+'mine(1) = start + (me - 1) * part', & 
+'do k = 1, r', & 
+'mine(3*k) = info(4+2*k)', & 
+'mine(3*k+1) = info(5+2*k)', & 
+'mine(3*k+2) = stride', & 
+'stride = stride * info(5+2*k)', & 
+'end do', & 
+'call describe_all(mine, all, r)', & 
+'end subroutine describe', & 
+'subroutine describe_all(mine, all, r)', & 
+'integer(wp), intent(inout) :: mine(*), all(*)', & 
+'integer, intent(in) :: r', & 
+'integer :: k', & 
+'mine(2) = mine(1)', & 
+'do k = 1, r', & 
+'mine(2) = mine(2) - mine(3*k) * mine(3*k+2)', & 
+'all(3*k:3*k+2) = mine(3*k:3*k+2)', & 
+'end do', & 
+'all(1) = mine(1) - (me - 1) * part', & 
+'all(2) = mine(2) - me * part', & 
+'all(3*r+3) = 1', & 
+'all(3*r+4) = n', & 
+'all(3*r+5) = part', & 
+'end subroutine describe_all', & 
+'subroutine co_argument(all, mine, rank)', & 
+'integer(wp), intent(inout) :: all(*), mine(*)' ]  
+  character(len=120), parameter, private :: source_34(200) = [character(len=120) :: &
+'integer, intent(in) :: rank', & 
+'call describe_all(mine, all, rank)', & 
+'end subroutine co_argument', & 
+'subroutine co_allocate(mine, all, info, first, bounds, line)', & 
+'integer(wp), intent(inout) :: mine(*), all(*)', & 
+'integer(wp), intent(in), target :: info(*)', & 
+'character(len=1), intent(in), target :: first(*)', & 
+'integer(wp), intent(in) :: bounds(2, *)', & 
+'integer, intent(in) :: line', & 
+'type(coarray_t) :: new', & 
+'character(len=1), pointer :: values(:)', & 
+'integer(wp) :: bytes, k', & 
+'integer :: r, d, i, size_of', & 
+'call_line = line', & 
+'r = int(info(3))', & 
+'if (mine(1) /= 0) then', & 
+'flush(output_unit)', & 
+'write(error_unit, ''(2a,i0,3a)'') place(line), '': image '', me, '': '', name_in(info), '' is already allocated''', & 
+'error stop 1, quiet=.true.', & 
+'end if', & 
+'allocate(new%info(14+2*r))', & 
+'new%info = info(1:14+2*r)', & 
+'new%dynamic = .true.', & 
+'bytes = info(4)', & 
+'k = 0', & 
+'do d = 1, r', & 
+'new%info(4+2*d) = bounds(1, d)', & 
+'new%info(5+2*d) = max(0_wp, bounds(2, d) - bounds(1, d) + 1)', & 
+'bytes = bytes * new%info(5+2*d)', & 
+'k = mod(k * 31 + bounds(1, d) + 7 * bounds(2, d), 1000000007_wp)', & 
+'end do', & 
+'new%info(2) = bytes', & 
+'call co_join(5, bytes, int(abs(k)))', & 
+'if (n == 1) then', & 
+'allocate(new%own((bytes + 7) / 8 + 1))', & 
+'new%info(1) = transfer(c_loc(new%own), bytes) - base - HEAD', & 
+'else', & 
+'new%info(1) = place_for(bytes)', & 
+'if (new%info(1) + bytes > part) then', & 
+'flush(output_unit)', & 
+'write(error_unit, ''(5a,i0,a,i0,a)'') place(line), '': not enough memory for '', name_in(info), '' (the allocatable '', &', & 
+'''coarrays of an image can have '', (part - fixed) / 1048576, '' MB; ENFOR_MEMORY='', (part - fixed) / 524288, &', & 
+''' gives more)''', & 
+'error stop 1, quiet=.true.', & 
+'end if', & 
+'if ($IMAGES .and. .not. $LINUX) call commit_parts(new%info(1), bytes)', & 
+'end if', & 
+'list = [list, new]', & 
+'call describe(mine, all, new%info, base + HEAD + new%info(1))', & 
+'if (info(5) /= 0 .and. bytes > 0) then', & 
+'call c_f_pointer(pointer_of(mine(1)), values, [bytes])', & 
+'size_of = int(info(4))', & 
+'do i = 1, int(bytes)', & 
+'values(i) = first(mod(i - 1, size_of) + 1)', & 
+'end do', & 
+'end if', & 
+'end subroutine co_allocate', & 
+'integer(wp) function place_for(bytes) result(at)', & 
+'integer(wp), intent(in) :: bytes', & 
+'integer :: k', & 
+'logical :: found', & 
+'at = fixed', & 
+'do', & 
+'found = .true.', & 
+'do k = 1, size(list)', & 
+'if (.not. list(k)%dynamic) cycle', & 
+'if (list(k)%info(1) >= at + max(bytes, 1_wp) .or. list(k)%info(1) + max(list(k)%info(2), 1_wp) <= at) cycle', & 
+'at = (list(k)%info(1) + max(list(k)%info(2), 1_wp) + 63) / 64 * 64', & 
+'found = .false.', & 
+'end do', & 
+'if (found) return', & 
+'end do', & 
+'end function place_for', & 
+'subroutine co_deallocate(mine, all, info, line)', & 
+'integer(wp), intent(inout) :: mine(*), all(*)', & 
+'integer(wp), intent(in) :: info(*)', & 
+'integer, intent(in) :: line', & 
+'integer :: k', & 
+'call_line = line', & 
+'if (mine(1) == 0) then', & 
+'flush(output_unit)', & 
+'write(error_unit, ''(2a,i0,3a)'') place(line), '': image '', me, '': '', name_in(info), '' is not allocated''', & 
+'error stop 1, quiet=.true.', & 
+'end if', & 
+'do k = 1, size(list)', & 
+'if (list(k)%dynamic .and. list(k)%info(1) == all(1) - base - HEAD) exit', & 
+'end do', & 
+'call co_join(6, list(k)%info(1), 0)', & 
+'call co_sync_all(line)', & 
+'if (associated(list(k)%own)) deallocate(list(k)%own)', & 
+'deallocate(list(k)%info)', & 
+'list = [list(1:k-1), list(k+1:)]', & 
+'mine(1) = 0', & 
+'all(1) = 0', & 
+'end subroutine co_deallocate', & 
+'function name_in(info) result(r)', & 
+'integer(wp), intent(in) :: info(*)', & 
+'character(len=:), allocatable :: r', & 
+'character(len=64) :: name', & 
+'integer :: k', & 
+'k = int(info(3))', & 
+'name = transfer(info(7+2*k:14+2*k), name)', & 
+'r = name(1:int(info(6+2*k)))', & 
+'end function name_in', & 
 'logical function runs(i)', & 
 'integer, intent(in) :: i', & 
 'integer :: k', & 
@@ -11257,8 +11414,7 @@ module m_blob
 'else', & 
 'k = SetEvent(turns(i))', & 
 'end if', & 
-'end subroutine give_turn' ]  
-  character(len=120), parameter, private :: source_34(200) = [character(len=120) :: &
+'end subroutine give_turn', & 
 'subroutine wait_for_turn()', & 
 'integer(wp) :: k', & 
 'if ($MAC) then', & 
@@ -11302,7 +11458,8 @@ module m_blob
 'end if', & 
 'flush(output_unit)', & 
 'flush(error_unit)', & 
-'call give_turn(i)', & 
+'call give_turn(i)' ]  
+  character(len=120), parameter, private :: source_35(200) = [character(len=120) :: &
 'call wait_for_turn()', & 
 'end subroutine next_turn', & 
 'subroutine stuck()', & 
@@ -11369,6 +11526,71 @@ module m_blob
 'c%state(me) = READY', & 
 'call next_turn()', & 
 'end function co_image', & 
+'integer function co_from(low, high, sub, line) result(k)', & 
+'integer, intent(in) :: low(:), high(:), sub(:), line', & 
+'integer :: d', & 
+'do d = 1, size(low)', & 
+'if (sub(d) >= low(d) .and. (sub(d) <= high(d) .or. d == size(low))) cycle', & 
+'flush(output_unit)', & 
+'write(error_unit, ''(2a,4(i0,a))'', advance=''no'') place(abs(line)), '': image '', me, '': image subscript '', d, '' is '', &', & 
+'sub(d), '', but the lower bound is '', low(d), ''''', & 
+'if (d < size(low)) write(error_unit, ''(a,i0)'', advance=''no'') '', the upper bound '', high(d)', & 
+'write(error_unit, ''(a)'') ''''', & 
+'error stop 1, quiet=.true.', & 
+'end do', & 
+'k = co_image(number_of(low, high, sub), line)', & 
+'end function co_from', & 
+'integer function number_of(low, high, sub) result(k)', & 
+'integer, intent(in) :: low(:), high(:), sub(:)', & 
+'integer :: d', & 
+'k = sub(size(low)) - low(size(low))', & 
+'do d = size(low) - 1, 1, -1', & 
+'k = k * max(0, high(d) - low(d) + 1) + sub(d) - low(d)', & 
+'end do', & 
+'k = k + 1', & 
+'end function number_of', & 
+'function co_subs(low, high) result(r)', & 
+'integer, intent(in) :: low(:), high(:)', & 
+'integer :: r(size(low))', & 
+'integer :: d, k, m', & 
+'k = me - 1', & 
+'do d = 1, size(low) - 1', & 
+'m = max(1, high(d) - low(d) + 1)', & 
+'r(d) = low(d) + mod(k, m)', & 
+'k = k / m', & 
+'end do', & 
+'r(size(low)) = low(size(low)) + k', & 
+'end function co_subs', & 
+'integer function co_index(low, high, sub) result(k)', & 
+'integer, intent(in) :: low(:), high(:), sub(:)', & 
+'integer :: d', & 
+'k = 0', & 
+'do d = 1, size(low)', & 
+'if (sub(d) < low(d) .or. (d < size(low) .and. sub(d) > high(d))) return', & 
+'end do', & 
+'k = number_of(low, high, sub)', & 
+'if (k > n) k = 0', & 
+'end function co_index', & 
+'function co_upper(low, high) result(r)', & 
+'integer, intent(in) :: low(:), high(:)', & 
+'integer :: r(size(low))', & 
+'integer :: d, k', & 
+'r = high', & 
+'k = 1', & 
+'do d = 1, size(low) - 1', & 
+'k = k * max(1, high(d) - low(d) + 1)', & 
+'end do', & 
+'r(size(low)) = low(size(low)) + (n + k - 1) / k - 1', & 
+'end function co_upper', & 
+'integer function co_pick(v, d)', & 
+'integer, intent(in) :: v(:), d', & 
+'if (d < 1 .or. d > size(v)) then', & 
+'flush(output_unit)', & 
+'write(error_unit, ''(a,i0,a)'') ''there is no image dimension '', d, '' in this coarray''', & 
+'error stop 1, quiet=.true.', & 
+'end if', & 
+'co_pick = v(d)', & 
+'end function co_pick', & 
 'subroutine co_sync_all(line)', & 
 'integer, intent(in) :: line', & 
 'integer :: i', & 
@@ -11437,7 +11659,8 @@ module m_blob
 'end subroutine co_sync_set', & 
 'subroutine co_post(e)', & 
 'type(event_type), intent(inout), target :: e', & 
-'integer(wp) :: at', & 
+'integer(wp) :: at' ]  
+  character(len=120), parameter, private :: source_36(200) = [character(len=120) :: &
 'at = transfer(c_loc(e), at) - base', & 
 'e%posts = e%posts + 1', & 
 'since = 0', & 
@@ -11458,8 +11681,7 @@ module m_blob
 'if (c%post(k)%number > c%post(last)%number) last = k', & 
 'end do', & 
 'if (k <= size(c%post)) then', & 
-'c%post(k) = post_t(at, 1, c%number, c%clock(:, me))' ]  
-  character(len=120), parameter, private :: source_35(200) = [character(len=120) :: &
+'c%post(k) = post_t(at, 1, c%number, c%clock(:, me))', & 
 'else if (last > 0) then', & 
 'c%post(last)%posts = c%post(last)%posts + 1', & 
 'c%post(last)%clock = max(c%post(last)%clock, c%clock(:, me))', & 
@@ -11511,7 +11733,7 @@ module m_blob
 'integer, intent(in) :: what, root', & 
 'integer(wp), intent(in) :: bytes', & 
 'integer :: k', & 
-'if (root < 0 .or. root > n .or. (root == 0 .and. what == 4)) then', & 
+'if (what <= 4 .and. (root < 0 .or. root > n .or. (root == 0 .and. what == 4))) then', & 
 'flush(output_unit)', & 
 'write(error_unit, ''(2a,2(a,i0),a,i0)'') place(call_line), '':'', '' image '', me, '': there is no image '', root, &', & 
 '''; the number of images is '', n', & 
@@ -11521,6 +11743,15 @@ module m_blob
 'c%bytes(me) = bytes', & 
 'c%root(me) = root', & 
 'call co_meet()', & 
+'if (what > 4) then', & 
+'if (any(c%bytes(1:n) /= bytes) .or. any(c%root(1:n) /= root)) then', & 
+'flush(output_unit)', & 
+'write(error_unit, ''(4a)'') place(call_line), '': '', trim(names(what)), &', & 
+'trim(merge('': the bounds are not the same on all images'', '': the images mean different coarrays       '', what == 5))', & 
+'error stop 1, quiet=.true.', & 
+'end if', & 
+'return', & 
+'end if', & 
 'do k = 1, n', & 
 'if (c%bytes(k) == bytes .and. c%root(k) == root) cycle', & 
 'flush(output_unit)', & 
@@ -11629,7 +11860,8 @@ module m_blob
 'call missing(w, j, .false., int(ibits(cell(j+1, w), 0, 30)), .true., line)', & 
 'end do', & 
 'cell(1, w) = ior(new, ishft(int(me - 1, kind=wp), 30))', & 
-'else', & 
+'else' ]  
+  character(len=120), parameter, private :: source_37(200) = [character(len=120) :: &
 'cell(me+1, w) = new', & 
 'end if', & 
 'end subroutine note', & 
@@ -11659,8 +11891,7 @@ module m_blob
 'character(len=20) :: digits', & 
 'character(len=64) :: name', & 
 'integer(wp), pointer :: info(:)', & 
-'integer(wp) :: e' ]  
-  character(len=120), parameter, private :: source_36(200) = [character(len=120) :: &
+'integer(wp) :: e', & 
 'integer :: k, m', & 
 'r = ''?''', & 
 'do m = 1, size(list)', & 
@@ -11704,8 +11935,11 @@ module m_blob
 'integer(wp) :: id(MOST), r', & 
 'integer, target :: status', & 
 'integer :: i, k, code', & 
-'base = os_syscall(9_wp, 0_wp, HEAD + n * part + room, 3_wp, 33_wp, -1_wp, 0_wp)', & 
-'if (base < 0 .and. base > -4096) call no_start()', & 
+'do', & 
+'base = os_syscall(9_wp, 0_wp, HEAD + n * part + room, 3_wp, merge(33_wp, 16417_wp, part == fixed), -1_wp, 0_wp)', & 
+'if (base >= 0 .or. base <= -4096) exit', & 
+'if (.not. smaller()) call no_start()', & 
+'end do', & 
 'call open_head(.true., seed)', & 
 'do i = 1, n', & 
 'me = i', & 
@@ -11745,8 +11979,11 @@ module m_blob
 'subroutine start_mac(seed)', & 
 'integer, intent(in) :: seed', & 
 'integer :: id(MOST), i, k, r, status, code', & 
-'base = c_mmap(0_wp, HEAD + n * part + room, 3, 4097, -1, 0_wp)', & 
-'if (base == -1) call no_start()', & 
+'do', & 
+'base = c_mmap(0_wp, HEAD + n * part + room, 3, merge(4097, 4161, part == fixed), -1, 0_wp)', & 
+'if (base /= -1) exit', & 
+'if (.not. smaller()) call no_start()', & 
+'end do', & 
 'call open_head(.true., seed)', & 
 'do i = 0, n', & 
 'if (c_pipe(ends(:, i)) /= 0) call no_start()', & 
@@ -11814,17 +12051,28 @@ module m_blob
 'integer :: k, i, number, left, who(MOST), code', & 
 'character(len=40) :: name', & 
 'character(kind=c_char) :: file(1000)', & 
+'integer(wp) :: free', & 
 'if (id == '' '') then', & 
 'number = GetCurrentProcessId()', & 
 'else', & 
-'read(id, *) me, n, number', & 
+'read(id, *) me, n, number, free', & 
 'end if', & 
 'write(name, ''(a,i0)'') ''enfor-'', number', & 
+'do', & 
 'memory = HEAD + n * part + room', & 
-'r = CreateFileMappingA(-1_wp, 0_wp, 4, int(memory / 4294967296_wp), low_word(memory), trim(name) // c_null_char)', & 
-'if (r == 0) call no_start()', & 
-'base = MapViewOfFile(r, 983071, 0, 0, 0_wp)', & 
-'if (base == 0) call no_start()', & 
+'r = CreateFileMappingA(-1_wp, 0_wp, 4 + merge(0, 67108864, part == fixed), int(memory / 4294967296_wp), &', & 
+'low_word(memory), trim(name) // c_null_char)' ]  
+  character(len=120), parameter, private :: source_38(200) = [character(len=120) :: &
+'base = 0', & 
+'if (r /= 0) base = MapViewOfFile(r, 983071, 0, 0, 0_wp)', & 
+'if (base /= 0) exit', & 
+'if (id /= '' '') call no_start()', & 
+'if (.not. smaller()) call no_start()', & 
+'end do', & 
+'if (part > fixed) then', & 
+'call commit(base, int(HEAD, kind=wp))', & 
+'call commit_parts(0_wp, fixed)', & 
+'end if', & 
 'do k = 1, n', & 
 'write(name, ''(a,i0,a,i0)'') ''enfor-'', number, ''-'', k', & 
 'turns(k) = CreateEventA(0_wp, 0, 0, trim(name) // c_null_char)', & 
@@ -11841,7 +12089,7 @@ module m_blob
 'startup = 0', & 
 'startup(1) = 104', & 
 'do i = 1, n', & 
-'write(name, ''(i0,2(1x,i0))'') i, n, number', & 
+'write(name, ''(i0,3(1x,i0))'') i, n, number, part - fixed', & 
 'k = SetEnvironmentVariableA(''ENFOR_IMAGE'' // c_null_char, trim(name) // c_null_char)', & 
 'if (CreateProcessA(file, GetCommandLineA(), 0_wp, 0_wp, 1, 0, 0_wp, 0_wp, startup, info) == 0) then', & 
 'do k = 1, i - 1', & 
@@ -11860,8 +12108,7 @@ module m_blob
 'i = GetExitCodeProcess(process(k), code)', & 
 'i = who(k)', & 
 'process(k:left-1) = process(k+1:left)', & 
-'who(k:left-1) = who(k+1:left)' ]  
-  character(len=120), parameter, private :: source_37(200) = [character(len=120) :: &
+'who(k:left-1) = who(k+1:left)', & 
 'left = left - 1', & 
 'if (.not. goes_on(i, code)) exit', & 
 'end do', & 
@@ -11870,6 +12117,23 @@ module m_blob
 'end do', & 
 'call the_end(i, code)', & 
 'end subroutine start_windows', & 
+'subroutine commit(address, bytes)', & 
+'integer(wp), intent(in) :: address, bytes', & 
+'if (bytes <= 0) return', & 
+'if (VirtualAlloc(address, bytes, 4096, 4) /= 0) return', & 
+'write(error_unit, ''(a)'') ''There is not enough memory for the coarrays''', & 
+'error stop 1, quiet=.true.', & 
+'end subroutine commit', & 
+'subroutine commit_parts(at, bytes)', & 
+'integer(wp), intent(in) :: at, bytes', & 
+'integer(wp) :: width', & 
+'integer :: k', & 
+'width = 2 * (n + 1)', & 
+'do k = 0, n - 1', & 
+'call commit(base + HEAD + k * part + at, bytes)', & 
+'if (room > 0) call commit(base + HEAD + n * part + (k * part + at) * width, bytes * width)', & 
+'end do', & 
+'end subroutine commit_parts', & 
 'integer function low_word(k)', & 
 'integer(wp), intent(in) :: k', & 
 'integer(wp) :: m', & 
@@ -11998,7 +12262,8 @@ module m_blob
 'end subroutine share_$N', & 
 '!end repeat', & 
 '!repeat integer(4):4 integer(8):8 real(4):4 real(8):8 complex(4):8 complex(8):16', & 
-'subroutine sum0_$N(a, result_image)', & 
+'subroutine sum0_$N(a, result_image)' ]  
+  character(len=120), parameter, private :: source_39(200) = [character(len=120) :: &
 '$1, intent(inout) :: a', & 
 'integer, intent(in), optional :: result_image', & 
 '$1, allocatable :: v(:)', & 
@@ -12061,8 +12326,7 @@ module m_blob
 'if (n == 1) return', & 
 'v = reshape(a, [size(a)])', & 
 'call ends_$N(v, 2, image_of(result_image))', & 
-'a = reshape(v, shape(a))' ]  
-  character(len=120), parameter, private :: source_38(200) = [character(len=120) :: &
+'a = reshape(v, shape(a))', & 
 'end subroutine max2_$N', & 
 'subroutine max3_$N(a, result_image)', & 
 '$1, intent(inout) :: a(:,:,:)', & 
@@ -12199,7 +12463,8 @@ module m_blob
 'end function msg2_i', & 
 'function msg3_i(o, s, a, b, c) bind(c) result(r)', & 
 'import :: wp', & 
-'integer(wp), value :: o, s, a, b, c', & 
+'integer(wp), value :: o, s, a, b, c' ]  
+  character(len=120), parameter, private :: source_40(200) = [character(len=120) :: &
 'integer(wp) :: r', & 
 'end function msg3_i', & 
 'function msg4_i(o, s, a, b, c, d) bind(c) result(r)', & 
@@ -12262,8 +12527,7 @@ module m_blob
 'end function memcpy', & 
 'subroutine os_clock(count, rate)', & 
 'import :: wp', & 
-'integer(wp), intent(out) :: count, rate' ]  
-  character(len=120), parameter, private :: source_39(200) = [character(len=120) :: &
+'integer(wp), intent(out) :: count, rate', & 
 'end subroutine os_clock', & 
 'end interface', & 
 'procedure(msg0_i), pointer :: msg0 => null()', & 
@@ -12400,7 +12664,8 @@ module m_blob
 'type(c_ptr) function pointer_of(a)', & 
 'integer(wp), intent(in) :: a', & 
 'type(c_ptr) :: p(1)', & 
-'p = transfer([a], p)', & 
+'p = transfer([a], p)' ]  
+  character(len=120), parameter, private :: source_41(200) = [character(len=120) :: &
 'pointer_of = p(1)', & 
 'end function pointer_of', & 
 'integer(wp) function sel(name)', & 
@@ -12463,8 +12728,7 @@ module m_blob
 'n = length', & 
 'else', & 
 'n = strlen(s)', & 
-'end if' ]  
-  character(len=120), parameter, private :: source_40(200) = [character(len=120) :: &
+'end if', & 
 'done = 0', & 
 'do', & 
 'k = min(n - done, 4000_wp)', & 
@@ -12601,7 +12865,8 @@ module m_blob
 'end subroutine translate', & 
 'subroutine buffer(b, size, n, ok)', & 
 'integer(wp), intent(inout) :: b, size', & 
-'integer(wp), intent(in) :: n', & 
+'integer(wp), intent(in) :: n' ]  
+  character(len=120), parameter, private :: source_42(200) = [character(len=120) :: &
 'logical, intent(out) :: ok', & 
 'integer(wp) :: m', & 
 'm = max(65536_wp, n)', & 
@@ -12664,8 +12929,7 @@ module m_blob
 'if (blocks(k)%buffer == 0) then', & 
 'blocks(k)%buffer = send4(device, ''newBufferWithBytesNoCopy:length:options:deallocator:'', blocks(k)%address, &', & 
 'blocks(k)%size, 0_wp, 0_wp)', & 
-'if (blocks(k)%buffer == 0) blocks(k)%buffer = -1' ]  
-  character(len=120), parameter, private :: source_41(200) = [character(len=120) :: &
+'if (blocks(k)%buffer == 0) blocks(k)%buffer = -1', & 
 'if (blocks(k)%buffer < 0 .and. report) write(0, ''(a)'') ''metal: a block cannot be lent to the GPU''', & 
 'end if', & 
 'lent = blocks(k)%buffer > 0', & 
@@ -12802,7 +13066,8 @@ module m_blob
 'kernels(k)%failed = .true.', & 
 'return', & 
 'end if', & 
-'do i = 1, n', & 
+'do i = 1, n' ]  
+  character(len=120), parameter, private :: source_43(196) = [character(len=120) :: &
 'if (blk(i) /= 0 .or. group(i) /= i .or. .not. changed(i)) cycle', & 
 'v = memcpy(lo(i), send0(mem_buffer, ''contents'') + at(i), hi(i) - lo(i))', & 
 'copied = copied + hi(i) - lo(i)', & 
@@ -12865,8 +13130,7 @@ module m_blob
 'allowed = kernel%rate', & 
 'if (allowed == 0) allowed = merge(per * last, FIRST_WORK, care == 2)', & 
 'if (kernel%rate == 0 .and. care == 1) allowed = min(allowed, work / 16)', & 
-'shift = 0' ]  
-  character(len=120), parameter, private :: source_42(133) = [character(len=120) :: &
+'shift = 0', & 
 'parts = 0', & 
 'longest = 0', & 
 'call os_clock(begin, frequency)', & 
@@ -13000,13 +13264,13 @@ module m_blob
 'end do', & 
 'end subroutine collect', & 
 'end module enfor_metal' ]  
-  character(len=120), parameter :: source_text(8333) = [source_1, source_2, source_3, source_4, source_5, source_6, &
+  character(len=120), parameter :: source_text(8596) = [source_1, source_2, source_3, source_4, source_5, source_6, &
 source_7, source_8, source_9, source_10, source_11, source_12, source_13, &
 source_14, source_15, source_16, source_17, source_18, source_19, source_20, &
 source_21, source_22, source_23, source_24, source_25, source_26, source_27, &
 source_28, source_29, source_30, source_31, source_32, source_33, source_34, &
 source_35, source_36, source_37, source_38, source_39, source_40, source_41, &
-source_42]
+source_42, source_43]
 end module m_blob
 module fold_inverse
 use r_math, only: exp => rt_exp, log => rt_log, sin => rt_sin, cos => rt_cos

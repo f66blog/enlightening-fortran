@@ -525,7 +525,8 @@ contains
       integer :: m
       do m = 1, last - 2
         if (tk_type(m) == T_OP) then       ! name[*]
-          if (tk_text(m) == '[' .and. tk_text(m+1) == '*' .and. tk_text(m+2) == ']') exit
+          if (tk_text(m) == '[' .and. tk_text(m+1) == ':' .and. (tk_text(m+2) == ']' .or. tk_text(m+2) == ',')) exit
+          if (tk_text(m) == '*' .and. tk_text(m+1) == ']') exit
         else if (tk_type(m) == T_NAME .and. (m == 1 .or. tk_type(max(1, m-1)) == T_EOS)) then
           if (tk_text(m) == 'sync' .and. tk_type(m+1) == T_NAME) exit
           if (tk_text(m) == 'critical' .and. tk_type(m+1) == T_EOS) exit

@@ -29,7 +29,7 @@
 
 /* ---- libSystem */
 static void *m_mmap(void *a, size_t n, int prot, int flags, int fd, long off) {
-  if (flags & ~0x1013) { fprintf(stderr, "macload: flags of mmap\n"); _exit(99); }
+  if (flags & ~0x1053) { fprintf(stderr, "macload: flags of mmap\n"); _exit(99); }
   return mmap(a, n, prot, (flags & 0x13) | (flags & 0x1000 ? MAP_ANONYMOUS : 0) | MAP_NORESERVE, fd, off);
 }
 /* int open(const char *, int, ...): the third one is on the stack */

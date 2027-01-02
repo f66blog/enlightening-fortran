@@ -16,6 +16,7 @@ module m_gen
   logical :: opt_check = .false.
   integer :: co_note = 0                   ! label of co_access in lib/f_coarray.f90
   integer :: part_first = 0, part_bytes = 0          ! see note_component
+  logical :: co_quiet = .false.            ! a coarray becomes an argument: the procedure notes what it does with it
   integer :: check_line = 0
   ! temporary strings live on the string stack of the runtime library; its pointer is
   ! reset to the value in frame word strmark by loops and to exitmark at the end of a procedure
@@ -338,7 +339,7 @@ contains
   logical function noted(n)
     integer, intent(in) :: n
     noted = .false.
-    if (.not. opt_check .or. co_note == 0) return
+    if (.not. opt_check .or. co_note == 0 .or. co_quiet) return
     noted = sy(nd(n)%sym)%co /= 0 .or. sy(nd(n)%sym)%images
     if (noted) noted = .not. is_event(sy(nd(n)%sym)%ty, sy(nd(n)%sym)%kd)
   end function noted
@@ -2511,6 +2512,7 @@ contains
   recursive subroutine gen_call(s, first, rd)
     integer, intent(in) :: s, first, rd
     integer :: p, k, n, i, bytes, t, save_top, save_depth, npack, d
+    logical :: was_quiet
     integer :: args(MAXARG), pk(MAXARG), pd(MAXARG), pn(MAXARG), pa(MAXARG)
     integer :: nown, own(MAXARG), ownt(MAXARG), labsent, lpresent, saved_sp, atpass
     integer :: how(MAXARG), what(MAXARG), dest, dest_mode, vslot
@@ -2569,9 +2571,11 @@ contains
     what = 0
     inl = .false.
     if (inlining .and. .not. is_indirect(s) .and. .not. to_c .and. vslot < 0) inl = can_inline(p, args)
+    was_quiet = co_quiet
     do i = pr(p)%nargs, 1, -1
       n = args(i)
       k = pr(p)%arg(i)
+      co_quiet = was_quiet .or. sy(k)%co /= 0
       labsent = 0
       if (nd(n)%op == N_PAREN .and. nd(n)%rank == 0) then                  ! (x) is not the variable x
         if (nd(n)%ty == TY_DER .and. has_alloc_comp(nd(n)%ty, nd(n)%kd)) then
@@ -2777,6 +2781,7 @@ contains
       end if
       if (labsent /= 0) call setlabel(labsent)
     end do
+    co_quiet = was_quiet
     if (inl) then                             ! what is on the stack goes into the frame
       do i = 1, pr(p)%nargs
         if (how(i) /= AS_PUSH) cycle
@@ -3793,6 +3798,7 @@ contains
     do i = 1, pr(p)%nargs
       n = args(i)
       k = pr(p)%arg(i)
+      if (sy(k)%co /= 0) return               ! see coarray_arguments
       if (nd(n)%op == N_ABSENT .or. nd(n)%op /= N_VAR .or. .not. sy(k)%optional) cycle
       if (may_be_missing(k, n)) return
       if (nd(n)%bind /= 0) cycle
@@ -4299,8 +4305,8 @@ contains
     integer, intent(in) :: s
     if (.not. opt_check) return
     call need_present(s)
-    if (sy(s)%alloc) call error_if_zero(desc_op(s, 0), 3)
-    if (sy(s)%pointer) call error_if_zero(desc_op(s, 0), 5)
+    if (sy(s)%alloc .or. sy(s)%coalloc) call error_if_zero(desc_op(s, 0), 3)
+    if (sy(s)%pointer .and. .not. sy(s)%coalloc) call error_if_zero(desc_op(s, 0), 5)
   end subroutine need_allocated
 
   subroutine need_present(s)               ! with -check, for optional arguments

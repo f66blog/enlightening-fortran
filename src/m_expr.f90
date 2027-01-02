@@ -84,6 +84,8 @@ module m_expr
     logical :: lenpar = .false., sized = .false., preset = .false.
     integer :: co = 0                     ! coarray: the symbol of all its parts, whose last dimension is the image
     logical :: images = .false.           ! it is such a symbol
+    logical :: coalloc = .false.          ! an allocatable coarray
+    integer :: cob = 0                    ! coarray: number in the table cobs, 0 for [*]
     logical :: packed = .false.           ! holds the values of several iterations, see m_vec
   end type symbol
   type :: procedure_t
@@ -249,6 +251,16 @@ module m_expr
   ! do concurrent: nesting depth; the innermost scope with default(none) and its shared variables
   integer, parameter :: MAXSHARED = 200
   integer :: nlibrary = 0, lib_scope(MAXLIB)     ! modules with intrinsic procedures, see scan_library
+  ! the image dimensions of a coarray that is not simply t[*]
+  integer, parameter :: MAXCO = 7
+  type :: cobound_t
+    integer :: n = 0                       ! how many
+    integer :: low(MAXCO) = 1, high(MAXCO) = 0             ! constant bounds; the last upper one is *
+    integer :: lown(MAXCO) = 0, highn(MAXCO) = 0           ! or expressions
+    integer :: lows(MAXCO) = 0, highs(MAXCO) = 0           ! and the variables with their values
+  end type cobound_t
+  type(cobound_t) :: cobs(200)
+  integer :: ncobs = 0
   integer :: co_scope = 0                  ! the module in lib/f_coarray.f90; 0: there are no images
   logical :: in_event = .false.            ! inside event post or event wait
   integer :: co_image = 0                  ! the function of lib/f_coarray.f90 for the subscript in [ ]
@@ -2179,6 +2191,10 @@ contains
     start = ip
     call parse_args(args, kws, na)
     if (s == library_symbol(nm)) then
+      if (na > 0 .and. any(nm == [character(len=11) :: 'this_image', 'image_index', 'lcobound', 'ucobound'])) then
+        n = image_inquiry(nm, args, kws, na)
+        return
+      end if
       select case (nm)
       case ('iall', 'iany', 'iparity', 'parity'); k = 2
       case ('cshift', 'reduce');                  k = 3
@@ -2598,7 +2614,7 @@ contains
     end do
     if (nd(n)%op /= N_VAR) call fail('an allocatable variable or a pointer is expected here')
     s = nd(n)%sym
-    if (.not. (sy(s)%alloc .or. sy(s)%pointer) .or. sy(s)%co /= 0) &
+    if (.not. (sy(s)%alloc .or. sy(s)%pointer) .or. (sy(s)%co /= 0 .and. .not. sy(s)%coalloc)) &
       call fail("'" // trim(sy(s)%name) // "' is neither allocatable nor a pointer")
     if (sy(s)%sized .and. .not. in_creator()) &
       call fail("'" // trim(sy(s)%name) // "' is not allocatable; its shape is given by the length parameters")
@@ -3630,6 +3646,7 @@ contains
     if (nd(n)%op == N_VAR .or. nd(n)%op == N_ELEM .or. nd(n)%op == N_SECT) then
       s = nd(n)%sym
       r = sy(s)%target
+      if (sy(s)%co /= 0) r = sy(sy(s)%co)%target
       if (sy(s)%co /= 0 .or. sy(s)%images) return
     end if
     r = behind_pointer(n)
@@ -3976,24 +3993,122 @@ contains
   recursive integer function image_subscript(s, whole) result(n)
     integer, intent(in) :: s
     logical, intent(in) :: whole           ! there are no other subscripts
-    integer :: args(MAXARG), first, f
+    integer :: args(MAXARG), first, f, k, c
     character(len=NAMELEN) :: kws(MAXARG)
     if (.not. whole) then
       if (.not. accept(')')) call fail("wrong number of subscripts for '" // trim(sy(s)%name) // "'")
     end if
     call expect('[')
-    args(1) = expr()
-    if (nd(args(1))%ty /= TY_INT .or. nd(args(1))%rank > 0) call fail('the number of an image must be a scalar integer')
-    if (nd(args(1))%kd /= 4) args(1) = convert(args(1), TY_INT, 4)
+    f = co_image
+    c = sy(s)%cob
+    k = 1
+    do
+      args(k) = expr()
+      if (nd(args(k))%ty /= TY_INT .or. nd(args(k))%rank > 0) call fail('the number of an image must be a scalar integer')
+      if (nd(args(k))%kd /= 4) args(k) = convert(args(k), TY_INT, 4)
+      if (k > 1) nd(args(k-1))%next = args(k)
+      if (.not. accept(',')) exit
+      k = k + 1
+      if (k > MAXCO) exit
+    end do
+    if (k /= max(1, cobs(max(1, c))%n) .and. c > 0 .or. (c == 0 .and. k > 1)) &
+      call fail("wrong number of image subscripts for '" // trim(sy(s)%name) // "'")
     call expect(']')
+    n = 2
+    if (c > 0) then
+      args(3) = mk_arrc(args(1), k, TY_INT, 4, 0)
+      args(1) = cobound_array(c, .false.)
+      args(2) = cobound_array(c, .true.)
+      n = 4
+      f = find_in('co_from', co_scope)
+    end if
     if (in_pure()) call fail('a pure procedure cannot use the variables of other images')
     if (conc_depth > 0) call fail('the variables of other images cannot be used inside do concurrent or forall')
-    args(2) = mk_int(merge(-1, 1, in_transfer) * tk_line(ip-1))
-    kws(1:2) = ' '
-    f = co_image
-    call bind_args(sy(f)%proc, args, kws, 2, first)
+    args(n) = mk_int(merge(-1, 1, in_transfer) * tk_line(ip-1))
+    kws(1:n) = ' '
+    call bind_args(sy(f)%proc, args, kws, n, first)
     n = call_node(f, first)
   end function image_subscript
+
+  integer function cobound_array(c, upper) result(n)       ! all lower or upper bounds
+    integer, intent(in) :: c
+    logical, intent(in) :: upper
+    integer :: k, e, first, last, v
+    first = 0
+    last = 0
+    do k = 1, cobs(c)%n
+      v = merge(cobs(c)%highs(k), cobs(c)%lows(k), upper)
+      if (v /= 0) then
+        e = whole_node(v)
+      else
+        e = mk_int(merge(cobs(c)%high(k), cobs(c)%low(k), upper))
+      end if
+      if (last == 0) then
+        first = e
+      else
+        nd(last)%next = e
+      end if
+      last = e
+    end do
+    n = mk_arrc(first, cobs(c)%n, TY_INT, 4, 0)
+  end function cobound_array
+
+  ! this_image(t [, dim=d]), image_index(t, [i, j]), lcobound(t [, dim=d]), ucobound(t [, dim=d])
+  integer function image_inquiry(nm, args, kws, na) result(n)
+    character(len=*), intent(in) :: nm
+    integer, intent(inout) :: args(MAXARG), na
+    character(len=NAMELEN), intent(inout) :: kws(MAXARG)
+    integer :: c, d, s, low, high, f, first
+    if (kws(1) /= ' ' .or. .not. any(nd(args(1))%op == [N_VAR, N_ELEM, N_SECT])) &
+      call fail("the first argument of '" // trim(nm) // "' must be a coarray")
+    s = nd(args(1))%sym
+    if (sy(s)%co == 0) call fail("the first argument of '" // trim(nm) // "' must be a coarray")
+    if (na > 2) call fail("wrong number of arguments for '" // trim(nm) // "'")
+    c = sy(s)%cob
+    if (c == 0) then                       ! [*]
+      low = mk_arrc(mk_int(1), 1, TY_INT, 4, 0)
+      high = mk_arrc(mk_int(0), 1, TY_INT, 4, 0)
+    else
+      low = cobound_array(c, .false.)
+      high = cobound_array(c, .true.)
+    end if
+    d = 0
+    if (na == 2) then
+      d = args(2)
+      if (nm /= 'image_index') then
+        if (kws(2) == ' ') call dim_missing(nm)
+        if (kws(2) /= 'dim') call fail("'" // trim(nm) // "' has no argument '" // trim(kws(2)) // "'")
+      end if
+      if (nd(d)%ty /= TY_INT .or. nd(d)%rank /= merge(1, 0, nm == 'image_index')) &
+        call fail("wrong second argument of '" // trim(nm) // "'")
+      if (nd(d)%kd /= 4) d = convert(d, TY_INT, 4)
+    end if
+    args(1) = low
+    args(2) = high
+    args(3) = d
+    kws = ' '
+    na = 2
+    select case (nm)
+    case ('this_image');  f = find_in('co_subs', co_scope)
+    case ('ucobound');    f = find_in('co_upper', co_scope)
+    case ('image_index')
+      if (d == 0) call fail("'image_index' needs the image subscripts")
+      f = find_in('co_index', co_scope)
+      na = 3
+    case default;         f = 0
+    end select
+    n = low
+    if (f /= 0) then
+      call bind_args(sy(f)%proc, args, kws, na, first)
+      n = call_node(f, first)
+    end if
+    if (d == 0 .or. nm == 'image_index') return
+    f = find_in('co_pick', co_scope)
+    args(1) = n
+    args(2) = d
+    call bind_args(sy(f)%proc, args, kws, 2, first)
+    n = call_node(f, first)
+  end function image_inquiry
 
   integer function constant_at(s, e)       ! element number e (from 0) of a constant array
     integer, intent(in) :: s, e
@@ -4058,8 +4173,10 @@ contains
     integer :: lb, ext, info
     if (a == 0) return
     if (nd(a)%op /= N_ICON) return
-    if (sy(s)%co /= 0 .or. (sy(s)%images .and. k < sy(s)%rank)) then    ! a coarray is a pointer; see declare_coarray
-      info = sy(merge(sy(s)%co, s, sy(s)%co /= 0))%ival + 40 + 16 * (k - 1)
+    info = -1
+    if (sy(s)%co /= 0 .or. (sy(s)%images .and. k < sy(s)%rank)) info = sy(merge(sy(s)%co, s, sy(s)%co /= 0))%ival
+    if (info >= 0) then                    ! a coarray is a pointer; see declare_coarray
+      info = info + 40 + 16 * (k - 1)
       lb = data_word(info)
       ext = data_word(info + 8)
       if (ext == 0) return
@@ -4752,6 +4869,13 @@ contains
     if (.not. accepts(d, nd(a)%ty, nd(a)%kd)) &
       call fail("argument '" // trim(sy(d)%name) // "' of '" // trim(pr(p)%name) // "' must be " // &
                 trim(declared_type(d)) // ', not ' // trim(tyname(nd(a)%ty, nd(a)%kd)))
+    if (sy(d)%co /= 0) then                ! a part of this image, at its place
+      if (.not. any(nd(a)%op == [N_VAR, N_ELEM, N_SECT])) &
+        call fail("argument '" // trim(sy(d)%name) // "' must be a coarray")
+      if (sy(nd(a)%sym)%co == 0) call fail("argument '" // trim(sy(d)%name) // "' must be a coarray of this image")
+      if (nd(a)%op == N_SECT .and. .not. sy(d)%ashape) &
+        call fail("argument '" // trim(sy(d)%name) // "' must be a whole coarray or its first element")
+    end if
     if (sy(d)%alloc) then
       if (nd(a)%op /= N_VAR) call fail("argument '" // trim(sy(d)%name) // "' must be allocatable")
       if (.not. grows(nd(a)%sym)) call fail("argument '" // trim(sy(d)%name) // "' must be allocatable")
@@ -5298,7 +5422,7 @@ contains
       n = with_kind(size_node(a, na), id, kd)
     case (I_ALLOCATED)
       if (nd(a(1))%op /= N_VAR) call fail("'allocated' needs an allocatable variable")
-      if (.not. grows(nd(a(1))%sym)) call fail("'allocated' needs an allocatable variable")
+      if (.not. (grows(nd(a(1))%sym) .or. sy(nd(a(1))%sym)%coalloc)) call fail("'allocated' needs an allocatable variable")
       n = mk_intr(id, TY_LOG, 4, a, na)
       nd(n)%rank = 0
     case (I_SAME_TYPE, I_EXTENDS)
@@ -5665,7 +5789,7 @@ contains
       n = mk_log(.true.)
     case ('compiler_version', 'compiler_options')
       if (nm == 'compiler_version') then
-        n = string_node('enfor 1.3.0')
+        n = string_node('enfor 1.4.0')
       else
         n = string_node(trim(option_text))
       end if

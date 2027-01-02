@@ -5,13 +5,15 @@
 ! gives the same run, and another seed another one.
 ! The first process is no image. It starts them, waits for their ends and goes on with the next one.
 ! co_start and co_declare are called at the start of the main program, co_image for every subscript in [ ].
-!@ this_image num_images co_sync_all event_query
+!@ this_image num_images co_sync_all event_query image_index lcobound ucobound
 module enfor_coarray
   use, intrinsic :: iso_fortran_env, only: output_unit, error_unit
   use c_kinds
   use iso_c_binding, only: c_ptr, c_loc, c_f_pointer, c_null_char
   implicit none
   private
+  public :: co_allocate, co_deallocate, co_argument
+  public :: image_index, lcobound, ucobound, co_from, co_subs, co_index, co_upper, co_pick
   public :: this_image, num_images, event_type, event_query, co_post, co_wait
   public :: co_start, co_declare, co_image, co_sync_all, co_sync_memory, co_sync_one, co_sync_set, co_enter
   public :: co_leave, co_access, co_at, co_join, co_meet, co_slot, co_order, me, n
@@ -20,7 +22,8 @@ module enfor_coarray
   integer, parameter :: SLOTS = 196608, SLOT = 2048        ! there: where co_sum etc. have a place for every image; bytes
   ! what an image is doing
   integer, parameter :: READY = 0, AT_ALL = 1, AT_SET = 2, AT_CRITICAL = 3, ENDED = 4, TOGETHER = 5, AT_EVENT = 6
-  character(len=12), parameter :: names(4) = [character(len=12) :: 'co_sum', 'co_max', 'co_min', 'co_broadcast']
+  character(len=12), parameter :: names(6) = [character(len=12) :: 'co_sum', 'co_max', 'co_min', 'co_broadcast', &
+    'allocate', 'deallocate']
   type :: event_type                                       ! the compiler makes it known in iso_fortran_env
     private
     integer :: posts = 0                                   ! without a wait for them
@@ -58,7 +61,10 @@ module enfor_coarray
   character(len=40), pointer :: files(:) => null()         ! names of the source files
   type :: coarray_t                                        ! what co_declare got
     integer(wp), pointer :: info(:) => null()
+    integer(wp), pointer :: own(:) => null()               ! allocatable and only one image: its memory
+    logical :: dynamic = .false.
   end type coarray_t
+  integer(wp) :: fixed = 0                                 ! bytes of the other coarrays in every image
   type(coarray_t), allocatable :: list(:)
   integer :: used = 1                                      ! the last one that was looked for
   integer(wp), pointer :: cell(:,:) => null()              ! see co_access
@@ -73,6 +79,16 @@ module enfor_coarray
   interface event_query
     module procedure co_query
   end interface event_query
+  ! t[2,*]: the compiler gives the lower and upper bounds of the image dimensions instead of the coarray, see m_expr
+  interface image_index
+    module procedure co_index
+  end interface image_index
+  interface lcobound
+    module procedure co_pick
+  end interface lcobound
+  interface ucobound
+    module procedure co_upper
+  end interface ucobound
   interface num_images
     module procedure co_number
   end interface num_images
@@ -135,6 +151,12 @@ module enfor_coarray
       integer(c_int), value :: protect, flags, file
       integer(wp) :: address
     end function c_mmap
+    function VirtualAlloc(address, bytes, kind, protect) bind(c, name='VirtualAlloc') result(r)
+      import :: c_int, wp
+      integer(wp), value :: address, bytes
+      integer(c_int), value :: kind, protect
+      integer(wp) :: r
+    end function VirtualAlloc
     function CreateFileMappingA(file, attributes, protect, high, low, name) &
         bind(c, name='CreateFileMappingA') result(handle)
       import :: c_char, c_int, wp
@@ -234,17 +256,17 @@ contains
   end function co_number
 
   ! ------------------------------------------------ the start
-  subroutine co_start(bytes, images, names, number, checking)
+  subroutine co_start(bytes, images, names, number, checking, heap)
     integer(wp), intent(in) :: bytes                       ! of the coarrays of one image
     integer, intent(in) :: images                          ! option -images
-    integer, intent(in) :: number, checking
+    integer, intent(in) :: number, checking, heap          ! heap /= 0: there are allocatable coarrays
     character(len=40), intent(in), target :: names(number)
     character(len=40) :: id
-    integer(wp) :: k, rate
+    integer(wp) :: k, rate, free
     integer :: seed
     files => names
     allocate(list(0))
-    part = (bytes + 4095) / 4096 * 4096
+    fixed = (bytes + 65535) / 65536 * 65536
     n = 1
     id = ' '
     if ($IMAGES) then
@@ -255,20 +277,22 @@ contains
         stop 2, quiet=.true.
       end if
     end if
+    free = 0
+    if (heap /= 0 .and. n > 1) then                        ! only addresses; the memory comes when it is used
+      seed = min(256, 4096 / n)
+      if (checking /= 0) seed = min(seed, 24576 / (n * (n + 1)))               ! the notes need much more
+      free = value_of(setting('ENFOR_MEMORY'), seed) * 1048576_wp
+      if (id /= ' ') read(id, *) k, k, k, free             ! Windows: what the first process has got
+    end if
+    call sizes(free, checking)
+    if (checking /= 0 .and. n > 1 .and. room == 0 .and. id == ' ') &
+      write(error_unit, '(a)') 'The coarrays are too large to look for missing syncs'
     seed = 1
     if ($IMAGES) seed = value_of(setting('ENFOR_SEED'), 1)
     if (seed <= 0) then                                    ! another one every time
       call os_clock(k, rate)
       seed = 1 + int(mod(abs(k / 7), 99999_wp))
       if (id == ' ') write(error_unit, '(a,i0)') 'ENFOR_SEED=', seed
-    end if
-    room = 0
-    if (checking /= 0 .and. n > 1) then                    ! for every word a note for writing and n for reading
-      room = n * part / 4 * (n + 1) * 8
-      if (room > 2_wp**32) then
-        room = 0
-        if (id == ' ') write(error_unit, '(a)') 'The coarrays are too large to look for missing syncs'
-      end if
     end if
     if (n == 1) then
       allocate(own((HEAD + part) / 8))
@@ -282,6 +306,23 @@ contains
       call start_windows(id, seed)
     end if
   end subroutine co_start
+
+  subroutine sizes(heap, checking)
+    integer(wp), intent(in) :: heap                        ! bytes for the allocatable coarrays of an image
+    integer, intent(in) :: checking
+    part = fixed + heap
+    room = 0
+    if (checking == 0 .or. n == 1) return                  ! for every word a note for writing and n for reading
+    room = n * part / 4 * (n + 1) * 8
+    if (room > merge(2_wp**32, 2_wp**37, heap == 0) .or. n * part > 2_wp**32 + n * fixed) room = 0
+  end subroutine sizes
+
+  logical function smaller()                               ! there are not so many addresses: less for allocatable coarrays
+    integer(wp) :: heap
+    heap = (part - fixed) / 2 / 65536 * 65536
+    smaller = heap >= 1048576
+    if (smaller) call sizes(heap, merge(1, 0, room > 0))
+  end function smaller
 
   subroutine open_head(fresh, seed)
     logical, intent(in) :: fresh
@@ -362,37 +403,165 @@ contains
     character(len=1), intent(in), target :: first(*)
     type(coarray_t) :: new
     character(len=1), pointer :: values(:)
-    integer(wp) :: stride, start
-    integer :: k, r, i
-    start = base + HEAD + info(1)
+    integer :: r, i
     r = int(info(3))
     new%info => info(1:14+2*r)                             ! with the name
     list = [list, new]
-    stride = info(4)
-    mine(1) = start + (me - 1) * part
-    mine(2) = mine(1)
-    all(1) = start
-    all(2) = start
-    do k = 1, r
-      mine(3*k) = info(4+2*k)
-      mine(3*k+1) = info(5+2*k)
-      mine(3*k+2) = stride
-      mine(2) = mine(2) - mine(3*k) * stride
-      all(2) = all(2) - mine(3*k) * stride
-      all(3*k:3*k+2) = mine(3*k:3*k+2)
-      stride = stride * info(5+2*k)
-    end do
-    all(3*r+3) = 1
-    all(3*r+4) = n
-    all(3*r+5) = part
-    all(2) = all(2) - part
-    call c_f_pointer(pointer_of(mine(1)), values, [info(2)])
+    call describe(mine, all, info, base + HEAD + info(1))
     if (info(5) /= 0) then
+      call c_f_pointer(pointer_of(mine(1)), values, [info(2)])
       do i = 1, int(info(2))
         values(i) = first(i)
       end do
     end if
   end subroutine co_declare
+
+  subroutine describe(mine, all, info, start)              ! start: address in the part of image 1
+    integer(wp), intent(inout) :: mine(*), all(*)
+    integer(wp), intent(in) :: info(*), start
+    integer(wp) :: stride
+    integer :: k, r
+    r = int(info(3))
+    stride = info(4)
+    mine(1) = start + (me - 1) * part
+    do k = 1, r
+      mine(3*k) = info(4+2*k)
+      mine(3*k+1) = info(5+2*k)
+      mine(3*k+2) = stride
+      stride = stride * info(5+2*k)
+    end do
+    call describe_all(mine, all, r)
+  end subroutine describe
+
+  subroutine describe_all(mine, all, r)                    ! from the addresses, bounds and strides in mine
+    integer(wp), intent(inout) :: mine(*), all(*)
+    integer, intent(in) :: r
+    integer :: k
+    mine(2) = mine(1)
+    do k = 1, r
+      mine(2) = mine(2) - mine(3*k) * mine(3*k+2)
+      all(3*k:3*k+2) = mine(3*k:3*k+2)
+    end do
+    all(1) = mine(1) - (me - 1) * part
+    all(2) = mine(2) - me * part
+    all(3*r+3) = 1
+    all(3*r+4) = n
+    all(3*r+5) = part
+  end subroutine describe_all
+
+  ! a coarray as an argument: only its own part is passed. mine: a descriptor of it
+  subroutine co_argument(all, mine, rank)
+    integer(wp), intent(inout) :: all(*), mine(*)
+    integer, intent(in) :: rank
+    call describe_all(mine, all, rank)
+  end subroutine co_argument
+
+  ! ------------------------------------------------ allocatable coarrays
+  ! All images do the same and so find the same place, without asking the others. bounds: lower and upper ones
+  subroutine co_allocate(mine, all, info, first, bounds, line)
+    integer(wp), intent(inout) :: mine(*), all(*)
+    integer(wp), intent(in), target :: info(*)             ! like that of co_declare, without the bounds
+    character(len=1), intent(in), target :: first(*)       ! initial value of an element
+    integer(wp), intent(in) :: bounds(2, *)
+    integer, intent(in) :: line
+    type(coarray_t) :: new
+    character(len=1), pointer :: values(:)
+    integer(wp) :: bytes, k
+    integer :: r, d, i, size_of
+    call_line = line
+    r = int(info(3))
+    if (mine(1) /= 0) then
+      flush(output_unit)
+      write(error_unit, '(2a,i0,3a)') place(line), ': image ', me, ': ', name_in(info), ' is already allocated'
+      error stop 1, quiet=.true.
+    end if
+    allocate(new%info(14+2*r))
+    new%info = info(1:14+2*r)
+    new%dynamic = .true.
+    bytes = info(4)
+    k = 0
+    do d = 1, r
+      new%info(4+2*d) = bounds(1, d)
+      new%info(5+2*d) = max(0_wp, bounds(2, d) - bounds(1, d) + 1)
+      bytes = bytes * new%info(5+2*d)
+      k = mod(k * 31 + bounds(1, d) + 7 * bounds(2, d), 1000000007_wp)
+    end do
+    new%info(2) = bytes
+    call co_join(5, bytes, int(abs(k)))
+    if (n == 1) then
+      allocate(new%own((bytes + 7) / 8 + 1))
+      new%info(1) = transfer(c_loc(new%own), bytes) - base - HEAD
+    else
+      new%info(1) = place_for(bytes)
+      if (new%info(1) + bytes > part) then
+        flush(output_unit)
+        write(error_unit, '(5a,i0,a,i0,a)') place(line), ': not enough memory for ', name_in(info), ' (the allocatable ', &
+          'coarrays of an image can have ', (part - fixed) / 1048576, ' MB; ENFOR_MEMORY=', (part - fixed) / 524288, &
+          ' gives more)'
+        error stop 1, quiet=.true.
+      end if
+      if ($IMAGES .and. .not. $LINUX) call commit_parts(new%info(1), bytes)
+    end if
+    list = [list, new]
+    call describe(mine, all, new%info, base + HEAD + new%info(1))
+    if (info(5) /= 0 .and. bytes > 0) then
+      call c_f_pointer(pointer_of(mine(1)), values, [bytes])
+      size_of = int(info(4))
+      do i = 1, int(bytes)
+        values(i) = first(mod(i - 1, size_of) + 1)
+      end do
+    end if
+  end subroutine co_allocate                               ! sync all follows, after source=
+
+  integer(wp) function place_for(bytes) result(at)         ! the first gap
+    integer(wp), intent(in) :: bytes
+    integer :: k
+    logical :: found
+    at = fixed
+    do
+      found = .true.
+      do k = 1, size(list)
+        if (.not. list(k)%dynamic) cycle
+        if (list(k)%info(1) >= at + max(bytes, 1_wp) .or. list(k)%info(1) + max(list(k)%info(2), 1_wp) <= at) cycle
+        at = (list(k)%info(1) + max(list(k)%info(2), 1_wp) + 63) / 64 * 64
+        found = .false.
+      end do
+      if (found) return
+    end do
+  end function place_for
+
+  subroutine co_deallocate(mine, all, info, line)
+    integer(wp), intent(inout) :: mine(*), all(*)
+    integer(wp), intent(in) :: info(*)
+    integer, intent(in) :: line
+    integer :: k
+    call_line = line
+    if (mine(1) == 0) then
+      flush(output_unit)
+      write(error_unit, '(2a,i0,3a)') place(line), ': image ', me, ': ', name_in(info), ' is not allocated'
+      error stop 1, quiet=.true.
+    end if
+    do k = 1, size(list)
+      if (list(k)%dynamic .and. list(k)%info(1) == all(1) - base - HEAD) exit
+    end do
+    call co_join(6, list(k)%info(1), 0)
+    call co_sync_all(line)
+    if (associated(list(k)%own)) deallocate(list(k)%own)
+    deallocate(list(k)%info)
+    list = [list(1:k-1), list(k+1:)]
+    mine(1) = 0
+    all(1) = 0
+  end subroutine co_deallocate
+
+  function name_in(info) result(r)
+    integer(wp), intent(in) :: info(*)
+    character(len=:), allocatable :: r
+    character(len=64) :: name
+    integer :: k
+    k = int(info(3))
+    name = transfer(info(7+2*k:14+2*k), name)
+    r = name(1:int(info(6+2*k)))
+  end function name_in
 
   ! ------------------------------------------------ whose turn is it?
   logical function runs(i)                                 ! could image i go on?
@@ -572,6 +741,78 @@ contains
     call next_turn()
   end function co_image
 
+  ! the image for the subscripts sub in t[...]; the last upper bound means nothing
+  integer function co_from(low, high, sub, line) result(k)
+    integer, intent(in) :: low(:), high(:), sub(:), line
+    integer :: d
+    do d = 1, size(low)
+      if (sub(d) >= low(d) .and. (sub(d) <= high(d) .or. d == size(low))) cycle
+      flush(output_unit)
+      write(error_unit, '(2a,4(i0,a))', advance='no') place(abs(line)), ': image ', me, ': image subscript ', d, ' is ', &
+        sub(d), ', but the lower bound is ', low(d), ''
+      if (d < size(low)) write(error_unit, '(a,i0)', advance='no') ', the upper bound ', high(d)
+      write(error_unit, '(a)') ''
+      error stop 1, quiet=.true.
+    end do
+    k = co_image(number_of(low, high, sub), line)
+  end function co_from
+
+  integer function number_of(low, high, sub) result(k)
+    integer, intent(in) :: low(:), high(:), sub(:)
+    integer :: d
+    k = sub(size(low)) - low(size(low))
+    do d = size(low) - 1, 1, -1
+      k = k * max(0, high(d) - low(d) + 1) + sub(d) - low(d)
+    end do
+    k = k + 1
+  end function number_of
+
+  function co_subs(low, high) result(r)                    ! this_image(t)
+    integer, intent(in) :: low(:), high(:)
+    integer :: r(size(low))
+    integer :: d, k, m
+    k = me - 1
+    do d = 1, size(low) - 1
+      m = max(1, high(d) - low(d) + 1)
+      r(d) = low(d) + mod(k, m)
+      k = k / m
+    end do
+    r(size(low)) = low(size(low)) + k
+  end function co_subs
+
+  integer function co_index(low, high, sub) result(k)      ! image_index(t, sub): 0 if there is no such image
+    integer, intent(in) :: low(:), high(:), sub(:)
+    integer :: d
+    k = 0
+    do d = 1, size(low)
+      if (sub(d) < low(d) .or. (d < size(low) .and. sub(d) > high(d))) return
+    end do
+    k = number_of(low, high, sub)
+    if (k > n) k = 0
+  end function co_index
+
+  function co_upper(low, high) result(r)                   ! ucobound(t)
+    integer, intent(in) :: low(:), high(:)
+    integer :: r(size(low))
+    integer :: d, k
+    r = high
+    k = 1
+    do d = 1, size(low) - 1
+      k = k * max(1, high(d) - low(d) + 1)
+    end do
+    r(size(low)) = low(size(low)) + (n + k - 1) / k - 1
+  end function co_upper
+
+  integer function co_pick(v, d)                           ! one of these values
+    integer, intent(in) :: v(:), d
+    if (d < 1 .or. d > size(v)) then
+      flush(output_unit)
+      write(error_unit, '(a,i0,a)') 'there is no image dimension ', d, ' in this coarray'
+      error stop 1, quiet=.true.
+    end if
+    co_pick = v(d)
+  end function co_pick
+
   subroutine co_sync_all(line)
     integer, intent(in) :: line
     integer :: i
@@ -725,7 +966,7 @@ contains
     integer, intent(in) :: what, root
     integer(wp), intent(in) :: bytes
     integer :: k
-    if (root < 0 .or. root > n .or. (root == 0 .and. what == 4)) then
+    if (what <= 4 .and. (root < 0 .or. root > n .or. (root == 0 .and. what == 4))) then
       flush(output_unit)
       write(error_unit, '(2a,2(a,i0),a,i0)') place(call_line), ':', ' image ', me, ': there is no image ', root, &
         '; the number of images is ', n
@@ -735,6 +976,15 @@ contains
     c%bytes(me) = bytes
     c%root(me) = root
     call co_meet()
+    if (what > 4) then
+      if (any(c%bytes(1:n) /= bytes) .or. any(c%root(1:n) /= root)) then
+        flush(output_unit)
+        write(error_unit, '(4a)') place(call_line), ': ', trim(names(what)), &
+          trim(merge(': the bounds are not the same on all images', ': the images mean different coarrays       ', what == 5))
+        error stop 1, quiet=.true.
+      end if
+      return
+    end if
     do k = 1, n
       if (c%bytes(k) == bytes .and. c%root(k) == root) cycle
       flush(output_unit)
@@ -938,8 +1188,11 @@ contains
     integer(wp) :: id(MOST), r
     integer, target :: status
     integer :: i, k, code
-    base = os_syscall(9_wp, 0_wp, HEAD + n * part + room, 3_wp, 33_wp, -1_wp, 0_wp)                   ! mmap, shared
-    if (base < 0 .and. base > -4096) call no_start()
+    do                                                     ! mmap, shared; the system need not have it all
+      base = os_syscall(9_wp, 0_wp, HEAD + n * part + room, 3_wp, merge(33_wp, 16417_wp, part == fixed), -1_wp, 0_wp)
+      if (base >= 0 .or. base <= -4096) exit
+      if (.not. smaller()) call no_start()
+    end do
     call open_head(.true., seed)
     do i = 1, n
       me = i
@@ -981,8 +1234,11 @@ contains
   subroutine start_mac(seed)
     integer, intent(in) :: seed
     integer :: id(MOST), i, k, r, status, code
-    base = c_mmap(0_wp, HEAD + n * part + room, 3, 4097, -1, 0_wp)                                    ! shared, without a file
-    if (base == -1) call no_start()
+    do                                                     ! shared, without a file
+      base = c_mmap(0_wp, HEAD + n * part + room, 3, merge(4097, 4161, part == fixed), -1, 0_wp)
+      if (base /= -1) exit
+      if (.not. smaller()) call no_start()
+    end do
     call open_head(.true., seed)
     do i = 0, n
       if (c_pipe(ends(:, i)) /= 0) call no_start()
@@ -1053,17 +1309,27 @@ contains
     integer :: k, i, number, left, who(MOST), code
     character(len=40) :: name
     character(kind=c_char) :: file(1000)
+    integer(wp) :: free
     if (id == ' ') then
       number = GetCurrentProcessId()
     else
-      read(id, *) me, n, number
+      read(id, *) me, n, number, free
     end if
     write(name, '(a,i0)') 'enfor-', number
-    memory = HEAD + n * part + room
-    r = CreateFileMappingA(-1_wp, 0_wp, 4, int(memory / 4294967296_wp), low_word(memory), trim(name) // c_null_char)
-    if (r == 0) call no_start()
-    base = MapViewOfFile(r, 983071, 0, 0, 0_wp)
-    if (base == 0) call no_start()
+    do
+      memory = HEAD + n * part + room                      ! 67108864: only reserved, see commit
+      r = CreateFileMappingA(-1_wp, 0_wp, 4 + merge(0, 67108864, part == fixed), int(memory / 4294967296_wp), &
+        low_word(memory), trim(name) // c_null_char)
+      base = 0
+      if (r /= 0) base = MapViewOfFile(r, 983071, 0, 0, 0_wp)
+      if (base /= 0) exit
+      if (id /= ' ') call no_start()
+      if (.not. smaller()) call no_start()
+    end do
+    if (part > fixed) then
+      call commit(base, int(HEAD, kind=wp))
+      call commit_parts(0_wp, fixed)
+    end if
     do k = 1, n
       write(name, '(a,i0,a,i0)') 'enfor-', number, '-', k
       turns(k) = CreateEventA(0_wp, 0, 0, trim(name) // c_null_char)
@@ -1080,7 +1346,7 @@ contains
     startup = 0
     startup(1) = 104
     do i = 1, n
-      write(name, '(i0,2(1x,i0))') i, n, number
+      write(name, '(i0,3(1x,i0))') i, n, number, part - fixed
       k = SetEnvironmentVariableA('ENFOR_IMAGE' // c_null_char, trim(name) // c_null_char)
       if (CreateProcessA(file, GetCommandLineA(), 0_wp, 0_wp, 1, 0, 0_wp, 0_wp, startup, info) == 0) then
         do k = 1, i - 1
@@ -1108,6 +1374,25 @@ contains
     end do
     call the_end(i, code)
   end subroutine start_windows
+
+  subroutine commit(address, bytes)                        ! Windows: memory for reserved addresses
+    integer(wp), intent(in) :: address, bytes
+    if (bytes <= 0) return
+    if (VirtualAlloc(address, bytes, 4096, 4) /= 0) return
+    write(error_unit, '(a)') 'There is not enough memory for the coarrays'
+    error stop 1, quiet=.true.
+  end subroutine commit
+
+  subroutine commit_parts(at, bytes)                       ! this place in the parts of all images, and the notes about it
+    integer(wp), intent(in) :: at, bytes
+    integer(wp) :: width
+    integer :: k
+    width = 2 * (n + 1)                                    ! bytes of notes for a byte
+    do k = 0, n - 1
+      call commit(base + HEAD + k * part + at, bytes)
+      if (room > 0) call commit(base + HEAD + n * part + (k * part + at) * width, bytes * width)
+    end do
+  end subroutine commit_parts
 
   integer function low_word(k)
     integer(wp), intent(in) :: k
